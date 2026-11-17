@@ -1,0 +1,21 @@
+services:
+  postgres:
+    image: postgres:16
+    container_name: interview_prep_db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: interview_prep
+      POSTGRES_USER: interview
+      POSTGRES_PASSWORD: interview_dev_pass
+    ports:
+      - "5433:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U interview -d interview_prep"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  pgdata:
