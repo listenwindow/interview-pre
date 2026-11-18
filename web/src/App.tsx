@@ -1,117 +1,311 @@
-import { useMemo, useState, type FormEvent } from 'react';
-import { Link, Navigate, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
-import { ArrowDownUp, ArrowLeft, ArrowRight, Bookmark, BookOpen, Check, ChevronDown, ChevronRight, CircleHelp, Code2, Folder, Heart, Home, Layers3, LogOut, Search, Settings2, ShieldCheck, Sparkles, Star, X } from 'lucide-react';
-
-type Category = { id: string; title: string; count: number; icon: string; color: string };
-type Question = { id: string; title: string; category: string; categoryId: string; level: string; answer: string; tags: string[] };
-const categories: Category[] = [
-  { id: 'frontend', title: '前端开发', count: 32, icon: 'code', color: 'mint' },
-  { id: 'javascript', title: 'JavaScript', count: 28, icon: 'js', color: 'yellow' },
-  { id: 'react', title: 'React', count: 24, icon: 'react', color: 'blue' },
-  { id: 'browser', title: '浏览器与网络', count: 18, icon: 'browser', color: 'violet' },
-  { id: 'css', title: 'CSS / UI', count: 21, icon: 'css', color: 'pink' },
-  { id: 'engineering', title: '工程化', count: 16, icon: 'tool', color: 'orange' },
-];
-const questions: Question[] = [
-  { id: 'q1', title: '请说一下浏览器从输入 URL 到页面展示的过程？', category: '浏览器与网络', categoryId: 'browser', level: '中级', tags: ['浏览器', '网络'], answer: '## 整体流程\n\n从输入 URL 到页面显示，大致会经过以下几个阶段：\n\n1. **解析 URL**：浏览器解析协议、域名、端口和路径，并判断是否命中缓存。\n2. **DNS 查询**：将域名解析为服务器 IP 地址，可能依次查询浏览器缓存、系统缓存、路由器和 DNS 服务器。\n3. **建立连接**：通过 TCP 三次握手建立连接；HTTPS 还会进行 TLS 握手，协商加密算法并验证服务器证书。\n4. **发送 HTTP 请求**：浏览器发送请求行、请求头和必要的请求体。\n5. **服务器返回响应**：服务器处理请求，返回状态码、响应头和 HTML 等资源。\n6. **解析并渲染页面**：浏览器解析 HTML 构建 DOM，解析 CSS 构建 CSSOM，两者合成渲染树，再进行布局、绘制和合成。\n7. **加载子资源**：解析过程中继续加载 JS、图片、字体等资源；JavaScript 可能改变 DOM 和 CSSOM，触发重新布局或绘制。\n\n### 关键优化点\n\n- DNS 预解析、连接复用和 CDN 可以减少网络等待。\n- 合理使用缓存可以避免重复下载资源。\n- 减少阻塞渲染的 CSS 和同步脚本，可以更快显示首屏。' },
-  { id: 'q2', title: '什么是闭包？它有哪些常见应用场景？', category: 'JavaScript', categoryId: 'javascript', level: '基础', tags: ['作用域', '闭包'], answer: '## 什么是闭包\n\n闭包是函数和其词法作用域环境的组合。即使外层函数已经执行结束，内部函数仍可以访问定义时所在作用域中的变量。\n\n```js\nfunction createCounter() {\n  let count = 0;\n  return () => ++count;\n}\nconst next = createCounter();\nnext(); // 1\nnext(); // 2\n```\n\n这里返回的函数保留了对 `count` 的访问，因此 `count` 不会随着 `createCounter` 执行结束而销毁。\n\n### 常见场景\n\n- 封装私有状态，例如计数器、缓存和模块内部变量。\n- 函数柯里化和高阶函数。\n- 在异步回调中保留创建回调时的上下文。\n\n闭包会延长变量的生命周期，若持有不再需要的大对象，可能造成内存占用。' },
-  { id: 'q3', title: 'React 中 useEffect 的依赖数组是如何工作的？', category: 'React', categoryId: 'react', level: '中级', tags: ['Hooks', '副作用'], answer: '## 依赖数组的作用\n\n`useEffect` 用来在渲染提交后执行副作用。React 会比较本次和上次渲染中的依赖项；依赖项变化时重新执行 effect。\n\n```tsx\nuseEffect(() => {\n  document.title = `你好，${name}`;\n}, [name]);\n```\n\n- **不传依赖数组**：每次组件提交渲染后运行。\n- **空数组 `[]`**：依赖没有变化，通常只在挂载后运行一次；开发模式 Strict Mode 可能额外执行一次用于检查副作用。\n- **填写依赖 `[a, b]`**：首次挂载后运行，之后当依赖使用 `Object.is` 比较发生变化时再次运行。\n\n如果 effect 创建了订阅、定时器或事件监听，应返回清理函数，在 effect 重跑前或组件卸载时释放资源。' },
-  { id: 'q4', title: 'CSS 中 Flex 与 Grid 的区别是什么？', category: 'CSS / UI', categoryId: 'css', level: '基础', tags: ['CSS', '布局'], answer: '## 核心差异\n\nFlexbox 主要处理**一维布局**，适合沿行或列排列内容；Grid 主要处理**二维布局**，可以同时定义行和列。\n\n```css\n/* 一维：导航栏 */\n.nav { display: flex; align-items: center; gap: 12px; }\n\n/* 二维：卡片区域 */\n.cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }\n```\n\n### 怎么选择\n\n- 一行按钮、导航、工具栏：优先 Flex。\n- 需要行列对齐的卡片、仪表盘：优先 Grid。\n- 两者可以嵌套使用，并非互相替代。' },
-  { id: 'q5', title: '如何理解 JavaScript 的事件循环？', category: 'JavaScript', categoryId: 'javascript', level: '中级', tags: ['异步', '事件循环'], answer: '## 执行顺序\n\nJavaScript 同步代码先在调用栈中运行。异步任务完成后，其回调进入任务队列。当前调用栈清空后，事件循环安排队列里的回调执行。\n\n在浏览器中，Promise 回调属于微任务；`setTimeout` 回调属于任务（常称宏任务）。一轮任务结束后，通常会先清空微任务队列，再进入下一轮任务。\n\n```js\nconsole.log("A");\nsetTimeout(() => console.log("B"));\nPromise.resolve().then(() => console.log("C"));\nconsole.log("D");\n// A D C B\n```\n\n先执行同步代码 `A、D`，随后执行微任务 `C`，最后执行定时器回调 `B`。' },
-  { id: 'q6', title: '虚拟 DOM 是什么？它一定比直接操作 DOM 快吗？', category: 'React', categoryId: 'react', level: '进阶', tags: ['虚拟 DOM', '渲染'], answer: '## 虚拟 DOM\n\n虚拟 DOM 是用 JavaScript 对象表示 UI 结构的一种方式。组件状态变化后，框架会得到新的 UI 描述，与上一份描述比较，再把必要的变更提交到真实 DOM。\n\n它**不一定**比直接操作 DOM 快。虚拟 DOM 带来的是声明式编程、可预测更新和跨平台抽象；比较和调度也有成本。实际性能还取决于组件粒度、列表 key、渲染次数、浏览器布局绘制等。' },
-  { id: 'q7', title: 'HTTPS 为什么比 HTTP 安全？', category: '浏览器与网络', categoryId: 'browser', level: '基础', tags: ['HTTPS', 'TLS'], answer: '## HTTPS 提供什么\n\nHTTPS 是 HTTP 通过 TLS 传输。TLS 主要提供机密性、完整性和服务端身份验证。握手阶段协商密钥和加密参数，之后使用对称加密保护数据。HTTPS 不能保证网站业务本身可信，也不能替代应用层权限校验。' },
-  { id: 'q8', title: 'TypeScript 中 interface 和 type 有哪些区别？', category: '前端开发', categoryId: 'frontend', level: '基础', tags: ['TypeScript', '类型'], answer: '## 常见区别\n\n`interface` 用于描述对象形状，支持同名声明合并，也可以通过 `extends` 扩展。`type` 可以为联合类型、交叉类型、元组、原始类型和映射类型起别名，也可以描述对象。\n\n```ts\ninterface User { id: string }\ntype Status = "idle" | "loading" | "done";\n```\n\n需要联合类型或类型运算时常用 `type`，需要可扩展对象契约时常用 `interface`。' },
-];
-
-function CategoryIcon({ name }: { name: string }) {
-  if (name === 'code') return <Code2 size={19} />;
-  if (name === 'browser') return <Layers3 size={19} />;
-  if (name === 'tool') return <Settings2 size={19} />;
-  if (name === 'js') return <span className="js-mark">JS</span>;
-  if (name === 'react') return <span className="react-mark">⚛</span>;
-  return <span className="css-mark">#</span>;
-}
+import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
+import { Link, Navigate, Route, Routes, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { ArrowLeft, ArrowRight, ArrowDown, ArrowUp, Bookmark, BookOpen, Check, ChevronRight, CircleAlert, Folder, FolderOpen, Home, Inbox, Layers3, LoaderCircle, LogOut, Pencil, Plus, Send, ShieldCheck, Sparkles, Star, Trash2, X } from 'lucide-react';
+import { api, errorMessage, setUnauthorizedHandler, type ImportResult, type Me, type MyCategory, type MyQuestion, type PublicBrief, type PublicCategory, type PublicDetail, type Review, type Star as StarItem } from './api';
 
 export default function App() {
-  const [signedIn, setSignedIn] = useState(() => localStorage.getItem('interview-pre-demo-auth') === 'yes');
-  const login = () => { localStorage.setItem('interview-pre-demo-auth', 'yes'); setSignedIn(true); };
-  const logout = () => { localStorage.removeItem('interview-pre-demo-auth'); setSignedIn(false); };
+  const [user, setUser] = useState<Me | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+  useEffect(() => {
+    setUnauthorizedHandler(() => setUser(null));
+    api.me().then(setUser).catch(() => setUser(null)).finally(() => setAuthReady(true));
+  }, []);
+  if (!authReady) return <div className="boot-screen"><LoaderCircle className="spin" size={22} /><span>正在检查登录状态…</span></div>;
   return <Routes>
-    <Route path="/login" element={signedIn ? <Navigate to="/" replace /> : <LoginPage onLogin={login} />} />
-    <Route path="*" element={signedIn ? <AppShell onLogout={logout} /> : <Navigate to="/login" replace />} />
+    <Route path="/login" element={user ? <Navigate to="/" replace /> : <LoginPage onLogin={setUser} />} />
+    <Route path="*" element={user ? <AppShell user={user} onLogout={async () => { await api.logout().catch(() => undefined); setUser(null); }} /> : <Navigate to="/login" replace />} />
   </Routes>;
 }
 
-function LoginPage({ onLogin }: { onLogin: () => void }) {
+function LoginPage({ onLogin }: { onLogin: (user: Me) => void }) {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [show, setShow] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
   const navigate = useNavigate();
-  const location = useLocation();
-  const submit = (event: FormEvent) => { event.preventDefault(); onLogin(); navigate((location.state as { from?: string } | null)?.from || '/', { replace: true }); };
+  const submit = async (event: FormEvent) => {
+    event.preventDefault(); setBusy(true); setError('');
+    try { const me = await api.login(username, password); onLogin(me); navigate('/', { replace: true }); }
+    catch (err) { setError((err as { status?: number }).status === 401 ? '用户名或密码不正确，请重试。' : errorMessage(err)); }
+    finally { setBusy(false); }
+  };
   return <main className="login-page">
     <section className="login-art"><div className="login-art-noise" /><div className="login-art-brand"><div className="brand-mark"><BookOpen size={19} /></div><span>INTERVIEW PREP</span></div><div className="login-orbit orbit-one" /><div className="login-orbit orbit-two" /><div className="login-art-copy"><div className="eyebrow"><span className="eyebrow-line" /> YOUR NEXT CHAPTER STARTS HERE</div><h1>把每一次准备<br /><em>变成从容。</em></h1><p>收藏好问题，整理好思路。<br />下一次面试，你会比想象中更有把握。</p><div className="login-art-dots"><i /><i /><i /><i /></div></div><div className="login-art-foot"><span>个人面试题库</span><span>01 / 03</span></div></section>
-    <section className="login-panel"><div className="login-mobile-brand"><div className="brand-mark"><BookOpen size={18} /></div><span>INTERVIEW PREP</span></div><div className="login-form-wrap"><div className="login-kicker">欢迎回来</div><h2>登录你的题库</h2><p className="login-intro">继续积累，离理想的下一站更近一点。</p><form onSubmit={submit}><label className="field-label" htmlFor="username">用户名</label><div className="input-wrap"><span className="input-prefix">@</span><input id="username" autoComplete="username" placeholder="输入你的用户名" value={username} onChange={e => setUsername(e.target.value)} required /></div><div className="field-label-row"><label className="field-label" htmlFor="password">密码</label><button className="text-button" type="button" onClick={() => alert('请联系管理员重置密码。')}>忘记密码？</button></div><div className="input-wrap"><input id="password" autoComplete="current-password" type={show ? 'text' : 'password'} placeholder="输入你的密码" value={password} onChange={e => setPassword(e.target.value)} required /><button className="show-password" type="button" onClick={() => setShow(!show)}>{show ? '隐藏' : '显示'}</button></div><label className="remember-row"><input type="checkbox" defaultChecked /><span>在这台设备上保持登录</span></label><button className="primary-button login-submit" type="submit">登录 <ArrowRight size={17} /></button></form><div className="login-divider"><span /><b>专注准备，不被打扰</b><span /></div><div className="login-security"><ShieldCheck size={15} /><span>你的学习内容仅对你可见</span></div></div><div className="login-panel-foot"><span>© 2026 Interview Prep</span><span>用心准备，稳稳发挥。</span></div></section>
+    <section className="login-panel"><div className="login-mobile-brand"><div className="brand-mark"><BookOpen size={18} /></div><span>INTERVIEW PREP</span></div><div className="login-form-wrap"><div className="login-kicker">欢迎回来</div><h2>登录你的题库</h2><p className="login-intro">继续积累，离理想的下一站更近一点。</p><form onSubmit={submit}><label className="field-label" htmlFor="username">用户名</label><div className="input-wrap"><span className="input-prefix">@</span><input id="username" autoComplete="username" placeholder="输入你的用户名" value={username} onChange={e => setUsername(e.target.value)} required /></div><div className="field-label-row"><label className="field-label" htmlFor="password">密码</label><button className="text-button" type="button" onClick={() => setError('请联系管理员重置密码。')}>忘记密码？</button></div><div className="input-wrap"><input id="password" autoComplete="current-password" type={show ? 'text' : 'password'} placeholder="输入你的密码" value={password} onChange={e => setPassword(e.target.value)} required /><button className="show-password" type="button" onClick={() => setShow(!show)}>{show ? '隐藏' : '显示'}</button></div>{error && <div className="error-banner"><CircleAlert size={15} /> {error}</div>}<button className="primary-button login-submit" type="submit" disabled={busy}>{busy ? <><LoaderCircle className="spin" size={16} /> 正在登录</> : <>登录 <ArrowRight size={17} /></>}</button></form><div className="login-divider"><span /><b>专注准备，不被打扰</b><span /></div><div className="login-security"><ShieldCheck size={15} /><span>账号由管理员创建 · 你的学习内容仅对你可见</span></div></div><div className="login-panel-foot"><span>© 2026 Interview Prep</span><span>用心准备，稳稳发挥。</span></div></section>
   </main>;
 }
 
-function AppShell({ onLogout }: { onLogout: () => void }) {
+function AppShell({ user, onLogout }: { user: Me; onLogout: () => void }) {
   const location = useLocation();
   const navigate = useNavigate();
-  const [activeTab, setActiveTab] = useState(location.pathname.startsWith('/mine') ? 'mine' : location.pathname.startsWith('/saved') ? 'saved' : 'library');
-  const [searchOpen, setSearchOpen] = useState(false);
-  const [query, setQuery] = useState('');
+  const [categories, setCategories] = useState<PublicCategory[]>([]);
+  const [stars, setStars] = useState<StarItem[]>([]);
   const [menuOpen, setMenuOpen] = useState(false);
-  const [saved, setSaved] = useState<string[]>(['q2', 'q4']);
-  const [localQuestions, setLocalQuestions] = useState<Question[]>(questions);
-  const setTab = (tab: string) => { setActiveTab(tab); navigate(tab === 'library' ? '/' : `/${tab}`); setMenuOpen(false); };
-  const toggleSaved = (id: string) => setSaved(current => current.includes(id) ? current.filter(x => x !== id) : [...current, id]);
-  const filtered = useMemo(() => { const q = query.trim().toLowerCase(); return q ? localQuestions.filter(x => `${x.title} ${x.category} ${x.tags.join(' ')}`.toLowerCase().includes(q)) : localQuestions; }, [localQuestions, query]);
-  const activeCategory = location.pathname.startsWith('/category/') ? location.pathname.split('/')[2] : '';
+  const refresh = useCallback(async () => {
+    try { const [cats, starred] = await Promise.all([api.publicCategories(), api.starred()]); setCategories(cats); setStars(starred); } catch { /* 页面内会展示具体错误 */ }
+  }, []);
+  useEffect(() => { void refresh(); }, [refresh]);
+  useEffect(() => { setMenuOpen(false); }, [location.pathname]);
+  const tab = location.pathname.startsWith('/saved') ? 'saved' : location.pathname.startsWith('/mine') || location.pathname.startsWith('/question/my') ? 'mine' : 'library';
+  const activeCategory = location.pathname.startsWith('/category/') ? Number(location.pathname.split('/')[2]) : null;
+  const go = (path: string) => navigate(path);
   return <div className="app-root">
-    <header className="topbar"><div className="topbar-inner"><Link to="/" className="brand-lockup" onClick={() => setTab('library')}><div className="brand-mark"><BookOpen size={17} /></div><span className="brand-name">prep<span className="brand-dot">.</span></span><span className="brand-divider" /><span className="brand-caption">INTERVIEW NOTES</span></Link><div className="topbar-center"><span className="status-dot" /> 每天一点，稳步向前</div><div className="topbar-actions"><button className={`icon-button search-trigger ${searchOpen ? 'is-active' : ''}`} onClick={() => setSearchOpen(!searchOpen)} aria-label="搜索"><Search size={18} /></button><button className="avatar-button" onClick={() => setTab('mine')} aria-label="个人中心"><span>林</span><i /></button><button className="icon-button logout-button" onClick={() => { onLogout(); navigate('/login'); }} aria-label="退出登录"><LogOut size={17} /></button></div></div>{searchOpen && <div className="search-bar"><Search size={17} /><input autoFocus value={query} onChange={e => setQuery(e.target.value)} placeholder="搜索题目、分类或标签…" /><span className="search-shortcut">ESC</span><button onClick={() => { setSearchOpen(false); setQuery(''); }}><X size={16} /></button></div>}</header>
-    <div className="workspace"><aside className={`sidebar ${menuOpen ? 'sidebar-open' : ''}`}><div className="sidebar-scroll"><div className="sidebar-eyebrow">WORKSPACE</div><button className={`nav-row ${activeTab === 'library' ? 'selected' : ''}`} onClick={() => setTab('library')}><Home size={17} /><span>题库首页</span><ChevronRight size={14} className="nav-chevron" /></button><button className={`nav-row ${activeTab === 'saved' ? 'selected' : ''}`} onClick={() => setTab('saved')}><Bookmark size={17} /><span>我的收藏</span><span className="nav-count">{saved.length}</span></button><button className={`nav-row ${activeTab === 'mine' ? 'selected' : ''}`} onClick={() => setTab('mine')}><Folder size={17} /><span>我的题库</span></button><div className="sidebar-section-head"><span>公共分类</span><span className="tiny-dots">···</span></div><div className="category-nav">{categories.map(category => <button key={category.id} className={`category-nav-row ${activeCategory === category.id ? 'category-nav-active' : ''}`} onClick={() => { setActiveTab('library'); navigate(`/category/${category.id}`); }}><span className={`mini-category-icon ${category.color}`}><CategoryIcon name={category.icon} /></span><span>{category.title}</span><span className="category-nav-count">{category.count}</span></button>)}</div><div className="sidebar-promo"><div className="promo-spark"><Sparkles size={15} /></div><strong>保持好奇，持续生长。</strong><p>每个好问题，都是一次新的开始。</p><div className="promo-lines"><span /><span /><span /><span /><span /></div></div></div><div className="sidebar-profile"><div className="profile-avatar">林</div><div className="profile-meta"><strong>林同学</strong><span>持续准备中 <i /></span></div><button className="profile-more" onClick={onLogout}>···</button></div></aside>
-      <main className="main-content">{location.pathname === '/saved' ? <SavedPage saved={saved} data={localQuestions} onToggleSaved={toggleSaved} /> : location.pathname === '/mine' ? <MinePage data={localQuestions} setData={setLocalQuestions} /> : location.pathname === '/question' || location.pathname.startsWith('/question/') ? <QuestionPage data={localQuestions} saved={saved} onToggleSaved={toggleSaved} /> : location.pathname.startsWith('/category/') ? <CategoryPage data={filtered} saved={saved} onToggleSaved={toggleSaved} query={query} /> : <HomePage data={filtered} saved={saved} onToggleSaved={toggleSaved} query={query} setTab={setTab} />}</main></div>
-    <nav className="mobile-tabbar"><button className={activeTab === 'saved' ? 'tab-active' : ''} onClick={() => setTab('saved')}><Bookmark size={19} /><span>常看</span></button><button className={activeTab === 'library' ? 'tab-active' : ''} onClick={() => setTab('library')}><BookOpen size={19} /><span>分类</span></button><button className={activeTab === 'mine' ? 'tab-active' : ''} onClick={() => setTab('mine')}><Folder size={19} /><span>我的</span></button></nav><button className="mobile-menu-fab" onClick={() => setMenuOpen(!menuOpen)}>{menuOpen ? <X size={20} /> : <span>☰</span>}</button>
+    <header className="topbar"><div className="topbar-inner"><Link to="/" className="brand-lockup"><div className="brand-mark"><BookOpen size={17} /></div><span className="brand-name">prep<span className="brand-dot">.</span></span><span className="brand-divider" /><span className="brand-caption">INTERVIEW NOTES</span></Link><div className="topbar-center"><span className="status-dot" /> 每天一点，稳步向前</div><div className="topbar-actions"><button className="avatar-button" onClick={() => go('/mine')} aria-label="我的题库"><span>{user.username.slice(0, 1).toUpperCase()}</span><i /></button><button className="icon-button logout-button" onClick={onLogout} aria-label="退出登录"><LogOut size={17} /></button></div></div></header>
+    <div className="workspace"><aside className={`sidebar ${menuOpen ? 'sidebar-open' : ''}`}><div className="sidebar-scroll"><div className="sidebar-eyebrow">WORKSPACE</div><button className={`nav-row ${location.pathname === '/' ? 'selected' : ''}`} onClick={() => go('/')}><Home size={17} /><span>题库首页</span><ChevronRight size={14} className="nav-chevron" /></button><button className={`nav-row ${tab === 'saved' ? 'selected' : ''}`} onClick={() => go('/saved')}><Bookmark size={17} /><span>常看题库</span><span className="nav-count">{stars.length}</span></button><button className={`nav-row ${tab === 'mine' ? 'selected' : ''}`} onClick={() => go('/mine')}><Folder size={17} /><span>我的题库</span></button><button className={`nav-row ${location.pathname.startsWith('/browse') ? 'selected' : ''}`} onClick={() => go('/browse')}><Layers3 size={17} /><span>选题导入</span></button><button className={`nav-row ${location.pathname.startsWith('/submissions') ? 'selected' : ''}`} onClick={() => go('/submissions')}><Send size={17} /><span>我的投稿</span></button><div className="sidebar-section-head"><span>公共分类</span><span className="tiny-dots">···</span></div><div className="category-nav">{categories.map(category => <button key={category.id} className={`category-nav-row ${activeCategory === category.id ? 'category-nav-active' : ''}`} onClick={() => go(`/category/${category.id}`)}><span className="mini-category-icon mint"><BookOpen size={15} /></span><span>{category.name}</span></button>)}{categories.length === 0 && <div className="sidebar-empty-cat">公共题库还没有分类</div>}</div><div className="sidebar-promo"><div className="promo-spark"><Sparkles size={15} /></div><strong>保持好奇，持续生长。</strong><p>每个好问题，都是一次新的开始。</p><div className="promo-lines"><span /><span /><span /><span /><span /></div></div></div><div className="sidebar-profile"><div className="profile-avatar">{user.username.slice(0, 1).toUpperCase()}</div><div className="profile-meta"><strong>{user.username}</strong><span>持续准备中 <i /></span></div><button className="profile-more" onClick={onLogout} title="退出登录"><LogOut size={14} /></button></div></aside>
+      <main className="main-content"><Routes>
+        <Route path="/" element={<HomePage categories={categories} stars={stars} />} />
+        <Route path="/browse" element={<BrowsePage categories={categories} />} />
+        <Route path="/category/:categoryId" element={<CategoryPage categories={categories} refresh={refresh} />} />
+        <Route path="/question/public/:questionId" element={<PublicQuestionPage categories={categories} refresh={refresh} />} />
+        <Route path="/question/my/:questionId" element={<MyQuestionPage stars={stars} refresh={refresh} />} />
+        <Route path="/mine" element={<MinePage refresh={refresh} />} />
+        <Route path="/saved" element={<SavedPage stars={stars} refresh={refresh} />} />
+        <Route path="/submissions" element={<SubmissionsPage />} />
+        <Route path="*" element={<HomePage categories={categories} stars={stars} />} />
+      </Routes></main></div>
+    <nav className="mobile-tabbar"><button className={tab === 'saved' ? 'tab-active' : ''} onClick={() => go('/saved')}><Bookmark size={19} /><span>常看</span></button><button className={tab === 'library' ? 'tab-active' : ''} onClick={() => go('/')}><BookOpen size={19} /><span>分类</span></button><button className={tab === 'mine' ? 'tab-active' : ''} onClick={() => go('/mine')}><Folder size={19} /><span>我的</span></button></nav><button className="mobile-menu-fab" onClick={() => setMenuOpen(!menuOpen)}>{menuOpen ? <X size={20} /> : <span>☰</span>}</button>
   </div>;
 }
 
-function HomePage({ data, saved, onToggleSaved, query, setTab }: { data: Question[]; saved: string[]; onToggleSaved: (id: string) => void; query: string; setTab: (tab: string) => void }) {
-  const navigate = useNavigate(); const featured = questions[0];
-  return <div className="page-wrap home-page"><div className="welcome-line"><div className="welcome-date"><span className="welcome-date-mark" /> MONDAY, JUNE 16, 2025</div><div className="weather-note"><Sparkles size={14} /> 今天也适合向前一步</div></div><section className="hero-card"><div className="hero-content"><div className="hero-overline"><span>YOUR STUDY SPACE</span><i /></div><h1>准备得越充分，<br /><em>发挥就越从容。</em></h1><p>把零散的问题整理起来，让每一次复习<br className="desktop-break" />都更有方向。</p><div className="hero-actions"><button className="primary-button" onClick={() => navigate('/category/frontend')}>继续学习 <ArrowRight size={16} /></button><button className="hero-secondary" onClick={() => setTab('saved')}><Bookmark size={15} /> 查看收藏</button></div></div><div className="hero-illustration"><div className="hero-circle circle-back" /><div className="hero-circle circle-front" /><div className="hero-orbit orbit-a" /><div className="hero-orbit orbit-b" /><div className="hero-floating-note"><span className="note-small">TODAY'S FOCUS</span><strong>一个好问题<br />值得多想一会。</strong><span className="note-lines"><i /><i /><i /></span></div><div className="hero-mini-card"><span><Check size={12} /></span> 已整理 8 道题</div><div className="hero-star hero-star-a">✳</div><div className="hero-star hero-star-b">✦</div><div className="hero-illustration-caption">LEARN AT YOUR OWN PACE</div></div><div className="hero-index">01 <span /> 06</div></section>
-    <section className="stats-row"><div className="stat-block"><div className="stat-icon stat-icon-green"><BookOpen size={17} /></div><div><div className="stat-number">129<span> 道</span></div><div className="stat-caption">题库总题数</div></div></div><div className="stat-separator" /><div className="stat-block"><div className="stat-icon stat-icon-peach"><Star size={17} /></div><div><div className="stat-number">{saved.length}<span> 道</span></div><div className="stat-caption">已收藏题目</div></div></div><div className="stat-separator" /><div className="stat-block"><div className="stat-icon stat-icon-lilac"><Check size={17} /></div><div><div className="stat-number">08<span> / 24 道</span></div><div className="stat-caption">本周学习进度</div></div></div><div className="stat-progress"><div><span>WEEKLY GOAL</span><b>33%</b></div><div className="progress-track"><i /></div><small>再学 16 道，就完成本周目标</small></div></section>
-    <section className="section-heading"><div><span className="section-overline">START WHERE YOU ARE</span><h2>选一个方向，开始今天的练习<span className="heading-period">.</span></h2><p>循序渐进，比一下子记住全部更重要。</p></div><button className="link-button" onClick={() => setTab('library')}>全部分类 <ArrowRight size={15} /></button></section><section className="category-grid">{categories.map(category => <button key={category.id} className="category-card" onClick={() => navigate(`/category/${category.id}`)}><div className={`category-card-icon ${category.color}`}><CategoryIcon name={category.icon} /></div><div className="category-card-title">{category.title}</div><div className="category-card-meta"><span>{category.count} 道精选题</span><span className="category-card-arrow"><ArrowRight size={15} /></span></div><div className="category-card-decoration" /></button>)}</section>
-    <section className="bottom-grid"><div className="question-panel"><div className="panel-heading"><div><span className="section-overline">PICK UP WHERE YOU LEFT</span><h3>{query ? '搜索结果' : '最近浏览'}</h3></div><button className="icon-button subtle-icon"><ArrowDownUp size={16} /></button></div><div className="recent-question"><div className="recent-question-icon"><CircleHelp size={18} /></div><div className="recent-question-body"><button className="recent-question-title" onClick={() => navigate(`/question/${featured.id}`)}>{featured.title}</button><div className="recent-question-meta"><span>{featured.category}</span><i /> 12 分钟前 <i /> <span className="difficulty-tag">{featured.level}</span></div></div><button className={`bookmark-action ${saved.includes(featured.id) ? 'is-bookmarked' : ''}`} onClick={() => onToggleSaved(featured.id)}><Bookmark size={17} /></button></div><div className="recent-footer"><span>上次读到这里，欢迎继续</span><button onClick={() => navigate(`/question/${featured.id}`)}>继续阅读 <ArrowRight size={14} /></button></div></div><div className="quote-panel"><div className="quote-mark">“</div><p>你不必一开始就很厉害，<br />但要开始变得更好。</p><div className="quote-bottom"><span>— ZIG ZIGLAR</span><div className="quote-decoration"><i /><i /><i /><i /><i /></div></div></div></section>{query && data.length === 0 && <div className="empty-search"><Search size={20} /><span>没有找到匹配的题目，换个关键词试试。</span></div>}</div>;
+function HomePage({ categories, stars }: { categories: PublicCategory[]; stars: StarItem[] }) {
+  const navigate = useNavigate();
+  const [total, setTotal] = useState<number | null>(null);
+  useEffect(() => {
+    let live = true;
+    Promise.all(categories.map(cat => api.publicQuestions(cat.id).catch(() => [] as PublicBrief[])))
+      .then(lists => { if (live) setTotal(lists.reduce((sum, list) => sum + list.length, 0)); });
+    return () => { live = false; };
+  }, [categories]);
+  return <div className="page-wrap home-page"><div className="welcome-line"><div className="welcome-date"><span className="welcome-date-mark" /> {new Date().toLocaleDateString('zh-CN', { year: 'numeric', month: 'long', day: 'numeric', weekday: 'long' })}</div><div className="weather-note"><Sparkles size={14} /> 今天也适合向前一步</div></div><section className="hero-card"><div className="hero-content"><div className="hero-overline"><span>YOUR STUDY SPACE</span><i /></div><h1>准备得越充分，<br /><em>发挥就越从容。</em></h1><p>把零散的问题整理起来，让每一次复习<br className="desktop-break" />都更有方向。</p><div className="hero-actions"><button className="primary-button" onClick={() => navigate(categories.length ? `/category/${categories[0].id}` : '/browse')}>开始学习 <ArrowRight size={16} /></button><button className="hero-secondary" onClick={() => navigate('/saved')}><Bookmark size={15} /> 查看收藏</button></div></div><div className="hero-illustration"><div className="hero-circle circle-back" /><div className="hero-circle circle-front" /><div className="hero-orbit orbit-a" /><div className="hero-orbit orbit-b" /><div className="hero-floating-note"><span className="note-small">TODAY'S FOCUS</span><strong>一个好问题<br />值得多想一会。</strong><span className="note-lines"><i /><i /><i /></span></div><div className="hero-mini-card"><span><Check size={12} /></span> 已收藏 {stars.length} 道题</div><div className="hero-star hero-star-a">✳</div><div className="hero-star hero-star-b">✦</div><div className="hero-illustration-caption">LEARN AT YOUR OWN PACE</div></div><div className="hero-index">01 <span /> 06</div></section>
+    <section className="stats-row"><div className="stat-block"><div className="stat-icon stat-icon-green"><BookOpen size={17} /></div><div><div className="stat-number">{total ?? '—'}<span> 道</span></div><div className="stat-caption">公共题库总题数</div></div></div><div className="stat-separator" /><div className="stat-block"><div className="stat-icon stat-icon-peach"><Star size={17} /></div><div><div className="stat-number">{stars.length}<span> 道</span></div><div className="stat-caption">已收藏题目</div></div></div><div className="stat-separator" /><div className="stat-block"><div className="stat-icon stat-icon-lilac"><Folder size={17} /></div><div><div className="stat-number">{categories.length}<span> 个</span></div><div className="stat-caption">公共分类</div></div></div></section>
+    <section className="section-heading"><div><span className="section-overline">START WHERE YOU ARE</span><h2>选一个方向，开始今天的练习<span className="heading-period">.</span></h2><p>循序渐进，比一下子记住全部更重要。</p></div><button className="link-button" onClick={() => navigate('/browse')}>选题导入 <ArrowRight size={15} /></button></section><section className="category-grid">{categories.map(category => <button key={category.id} className="category-card" onClick={() => navigate(`/category/${category.id}`)}><div className="category-card-icon mint"><BookOpen size={19} /></div><div className="category-card-title">{category.name}</div><div className="category-card-meta"><span>公共题库</span><span className="category-card-arrow"><ArrowRight size={15} /></span></div><div className="category-card-decoration" /></button>)}</section>{categories.length === 0 && <div className="empty-state"><BookOpen size={24} /><strong>公共题库还是空的</strong><span>管理员导入题目后，这里会展示全部分类。</span></div>}
+    <section className="bottom-grid"><div className="quote-panel"><div className="quote-mark">“</div><p>你不必一开始就很厉害，<br />但要开始变得更好。</p><div className="quote-bottom"><span>— ZIG ZIGLAR</span><div className="quote-decoration"><i /><i /><i /><i /><i /></div></div></div></section></div>;
 }
 
-function CategoryPage({ data, saved, onToggleSaved, query }: { data: Question[]; saved: string[]; onToggleSaved: (id: string) => void; query: string }) {
-  const { categoryId = '' } = useParams(); const category = categories.find(item => item.id === categoryId); const navigate = useNavigate(); const items = data.filter(item => item.categoryId === categoryId);
-  return <div className="page-wrap inner-page"><div className="breadcrumb"><Link to="/">题库首页</Link><ChevronRight size={14} /><span>公共分类</span><ChevronRight size={14} /><strong>{category?.title || '分类'}</strong></div><div className="category-page-heading"><div className={`category-card-icon ${category?.color || 'mint'}`}><CategoryIcon name={category?.icon || 'code'} /></div><div><div className="section-overline">PUBLIC COLLECTION</div><h1>{category?.title}</h1><p>精选 {category?.count ?? items.length} 道题目，循序渐进地掌握核心知识。</p></div><button className="outline-button"><Search size={16} /> 搜索本分类</button></div><div className="list-toolbar"><div className="list-count">全部题目 <b>{items.length}</b></div><div className="list-filters"><button className="filter-chip active">全部难度 <ChevronDown size={13} /></button><button className="filter-chip"><ArrowDownUp size={14} /> 默认排序</button></div></div><div className="question-list">{items.map((question, index) => <article className="question-row" key={question.id} onClick={() => navigate(`/question/${question.id}`)}><div className="question-number">{String(index + 1).padStart(2, '0')}</div><div className="question-row-main"><h3>{question.title}</h3><div className="question-row-meta"><span>{question.category}</span><i /> {question.tags.map(tag => <b key={tag}>{tag}</b>)}</div></div><span className={`level-chip level-${question.level}`}>{question.level}</span><button className={`bookmark-action ${saved.includes(question.id) ? 'is-bookmarked' : ''}`} onClick={event => { event.stopPropagation(); onToggleSaved(question.id); }}><Bookmark size={17} /></button><ChevronRight className="question-chevron" size={16} /></article>)}</div>{items.length === 0 && <div className="empty-state"><BookOpen size={24} /><strong>{query ? '没有找到匹配的题目' : '这个分类还没有题目'}</strong><span>换个分类看看，或稍后再来。</span></div>}</div>;
+function BrowsePage({ categories }: { categories: PublicCategory[] }) {
+  const navigate = useNavigate();
+  return <div className="page-wrap inner-page"><div className="section-overline">BUILD YOUR OWN BANK</div><div className="saved-heading"><div><h1>选题导入<span className="heading-period">.</span></h1><p>进入分类，勾选想要的题目，批量加入你的个人题库；之后可自由编辑，公共题更新时副本会自动同步。</p></div></div><section className="category-grid">{categories.map(category => <button key={category.id} className="category-card" onClick={() => navigate(`/category/${category.id}?select=1`)}><div className="category-card-icon blue"><Layers3 size={19} /></div><div className="category-card-title">{category.name}</div><div className="category-card-meta"><span>勾选题目导入</span><span className="category-card-arrow"><ArrowRight size={15} /></span></div><div className="category-card-decoration" /></button>)}</section>{categories.length === 0 && <div className="empty-state"><BookOpen size={24} /><strong>公共题库还是空的</strong><span>等管理员导入题目后再来选题。</span></div>}</div>;
 }
 
-function QuestionPage({ data, saved, onToggleSaved }: { data: Question[]; saved: string[]; onToggleSaved: (id: string) => void }) {
-  const { questionId = '' } = useParams(); const question = data.find(item => item.id === questionId); const navigate = useNavigate(); const [copied, setCopied] = useState(false);
-  if (!question) return <div className="page-wrap"><div className="empty-state"><BookOpen size={24} /><strong>没有找到这道题</strong><button className="primary-button" onClick={() => navigate('/')}>返回题库</button></div></div>;
-  const category = categories.find(item => item.id === question.categoryId);
-  const copyAnswer = async () => { try { await navigator.clipboard.writeText(question.answer); } catch { /* 预览环境可能没有剪贴板权限 */ } setCopied(true); window.setTimeout(() => setCopied(false), 1500); };
-  return <div className="page-wrap inner-page"><div className="breadcrumb"><button className="breadcrumb-back" onClick={() => navigate('/') }><ArrowLeft size={14} /> 题库首页</button><ChevronRight size={14} /><button onClick={() => navigate(`/category/${question.categoryId}`)}>{question.category}</button><ChevronRight size={14} /><strong>题目详情</strong></div><div className="detail-layout"><article className="answer-card"><div className="answer-topline"><div className="detail-category"><span className={`mini-category-icon ${category?.color || 'mint'}`}><CategoryIcon name={category?.icon || 'code'} /></span><span>{question.category}</span><i /><span>题目详情</span></div><div className="answer-tools"><button className={`detail-tool ${saved.includes(question.id) ? 'tool-active' : ''}`} onClick={() => onToggleSaved(question.id)}><Bookmark size={16} /><span>{saved.includes(question.id) ? '已收藏' : '收藏'}</span></button><button className="detail-tool" onClick={copyAnswer}><span>{copied ? '已复制' : '复制答案'}</span></button></div></div><div className="detail-title-wrap"><span className={`level-chip level-${question.level}`}>{question.level}</span><h1>{question.title}</h1><div className="detail-meta">更新于 2025 年 6 月 12 日 <i /> 预计阅读 4 分钟</div></div><div className="answer-divider" /><div className="answer-content">{renderMarkdown(question.answer.split('\n'))}</div><div className="answer-feedback"><div><span className="feedback-spark"><Sparkles size={16} /></span><div><strong>这道题对你有帮助吗？</strong><span>你的反馈会帮助我们整理更好的内容。</span></div></div><div className="feedback-buttons"><button onClick={event => event.currentTarget.classList.toggle('feedback-selected')}><Heart size={15} /> 有帮助</button><button onClick={event => event.currentTarget.classList.toggle('feedback-selected')}>还想补充</button></div></div></article><aside className="detail-aside"><div className="toc-card"><div className="aside-title">本页内容 <span>···</span></div><div className="toc-active"><i /> 整体流程</div><div className="toc-row">关键优化点</div><div className="toc-divider" /><div className="aside-label">题目标签</div><div className="tag-cloud">{question.tags.map(tag => <span key={tag}>{tag}</span>)}</div></div><div className="aside-note"><Sparkles size={16} /><p>理解过程，比背下答案<br />更重要。</p><span>TAKE YOUR TIME</span></div><button className="next-question" onClick={() => { const index = data.findIndex(item => item.id === question.id); navigate(`/question/${data[(index + 1) % data.length].id}`); }}><span>下一道题</span><ArrowRight size={15} /></button></aside></div></div>;
+function CategoryPage({ categories, refresh }: { categories: PublicCategory[]; refresh: () => Promise<void> }) {
+  const { categoryId = '' } = useParams();
+  const id = Number(categoryId);
+  const category = categories.find(item => item.id === id);
+  const navigate = useNavigate();
+  const [params] = useSearchParams();
+  const [items, setItems] = useState<PublicBrief[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [selectMode, setSelectMode] = useState(params.get('select') === '1');
+  const [selected, setSelected] = useState<number[]>([]);
+  const [importOpen, setImportOpen] = useState(false);
+  useEffect(() => {
+    let live = true; setLoading(true); setError(''); setSelected([]);
+    api.publicQuestions(id).then(list => { if (live) setItems(list); }).catch(err => { if (live) setError(errorMessage(err)); }).finally(() => { if (live) setLoading(false); });
+    return () => { live = false; };
+  }, [id]);
+  const toggle = (questionId: number) => setSelected(current => current.includes(questionId) ? current.filter(x => x !== questionId) : [...current, questionId]);
+  const onImported = async (result: ImportResult) => {
+    setImportOpen(false); setSelected([]); setSelectMode(false);
+    setNotice(`成功导入 ${result.imported.length} 题${result.skipped_public_question_ids.length ? `，跳过 ${result.skipped_public_question_ids.length} 题（已在你的题库中）` : ''}。`);
+    await refresh();
+  };
+  return <div className="page-wrap inner-page"><div className="breadcrumb"><Link to="/">题库首页</Link><ChevronRight size={14} /><span>公共分类</span><ChevronRight size={14} /><strong>{category?.name ?? '分类'}</strong></div><div className="category-page-heading"><div className="category-card-icon mint"><BookOpen size={19} /></div><div><div className="section-overline">PUBLIC COLLECTION</div><h1>{category?.name ?? '公共分类'}</h1><p>共 {items.length} 道题目，点击查看详情，或勾选后批量加入个人题库。</p></div><button className={`outline-button ${selectMode ? 'outline-active' : ''}`} onClick={() => { setSelectMode(!selectMode); setSelected([]); }}><Check size={16} /> {selectMode ? '退出多选' : '多选导入'}</button></div>{error && <div className="error-banner"><CircleAlert size={15} /> {error}</div>}{notice && <div className="success-notice"><Check size={16} /> {notice}</div>}{loading ? <Loading label="正在读取题目…" /> : <div className="question-list">{items.map((question, index) => <article className={`question-row ${selectMode ? 'selectable' : ''} ${selected.includes(question.id) ? 'row-selected' : ''}`} key={question.id} onClick={() => selectMode ? toggle(question.id) : navigate(`/question/public/${question.id}`)}>{selectMode ? <span className={`check-box ${selected.includes(question.id) ? 'checked' : ''}`}>{selected.includes(question.id) && <Check size={13} />}</span> : <div className="question-number">{String(index + 1).padStart(2, '0')}</div>}<div className="question-row-main"><h3>{question.title}</h3><div className="question-row-meta"><span>{category?.name ?? '公共题库'}</span></div></div><ChevronRight className="question-chevron" size={16} /></article>)}</div>}{!loading && items.length === 0 && <div className="empty-state"><BookOpen size={24} /><strong>这个分类还没有题目</strong><span>换个分类看看，或稍后再来。</span></div>}{selectMode && <div className="select-bar"><span>已选 <b>{selected.length}</b> 题</span><div><button className="outline-button" onClick={() => setSelected(items.map(item => item.id))}>全选</button><button className="primary-button" disabled={selected.length === 0} onClick={() => setImportOpen(true)}>加入我的题库 <ArrowRight size={15} /></button></div></div>}{importOpen && <ImportModal ids={selected} onClose={() => setImportOpen(false)} onDone={onImported} />}</div>;
 }
 
-function SavedPage({ saved, data, onToggleSaved }: { saved: string[]; data: Question[]; onToggleSaved: (id: string) => void }) {
-  const navigate = useNavigate(); const items = data.filter(item => saved.includes(item.id));
-  return <div className="page-wrap inner-page"><div className="section-overline">YOUR BOOKMARKS</div><div className="saved-heading"><div><h1>常看题库<span className="heading-period">.</span></h1><p>把重要的问题留在手边，复习时更从容。</p></div><span className="saved-count"><Bookmark size={15} /> {items.length} 道已收藏</span></div><div className="question-list saved-list">{items.map((question, index) => <article className="question-row" key={question.id} onClick={() => navigate(`/question/${question.id}`)}><div className="question-number">{String(index + 1).padStart(2, '0')}</div><div className="question-row-main"><h3>{question.title}</h3><div className="question-row-meta"><span>{question.category}</span><i /> {question.tags.map(tag => <b key={tag}>{tag}</b>)}</div></div><span className={`level-chip level-${question.level}`}>{question.level}</span><button className="bookmark-action is-bookmarked" onClick={event => { event.stopPropagation(); onToggleSaved(question.id); }}><Bookmark size={17} /></button><ChevronRight className="question-chevron" size={16} /></article>)}</div>{items.length === 0 && <div className="empty-state"><Bookmark size={24} /><strong>还没有收藏题目</strong><span>遇到重要问题时，点击书签把它留在这里。</span></div>}</div>;
+function PublicQuestionPage({ categories, refresh }: { categories: PublicCategory[]; refresh: () => Promise<void> }) {
+  const { questionId = '' } = useParams();
+  const navigate = useNavigate();
+  const [question, setQuestion] = useState<PublicDetail | null>(null);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [importOpen, setImportOpen] = useState(false);
+  const [reviewOpen, setReviewOpen] = useState(false);
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    let live = true; setQuestion(null); setError(''); setNotice('');
+    api.publicQuestion(Number(questionId)).then(detail => { if (live) setQuestion(detail); }).catch(err => { if (live) setError(errorMessage(err)); });
+    return () => { live = false; };
+  }, [questionId]);
+  if (error) return <div className="page-wrap"><div className="error-banner"><CircleAlert size={15} /> {error}</div><div className="empty-state"><BookOpen size={24} /><strong>没有找到这道题</strong><button className="primary-button" onClick={() => navigate('/')}>返回题库</button></div></div>;
+  if (!question) return <div className="page-wrap"><Loading label="正在读取题目…" /></div>;
+  const copyAnswer = async () => { try { await navigator.clipboard.writeText(question.answer_md); setCopied(true); window.setTimeout(() => setCopied(false), 1500); } catch { /* 预览环境可能没有剪贴板权限 */ } };
+  const onImported = async (result: ImportResult) => {
+    setImportOpen(false); await refresh();
+    setNotice(result.imported.length ? '已加入你的个人题库，可自由编辑。' : '这道题已在你的题库中，无需重复导入。');
+  };
+  return <div className="page-wrap inner-page"><div className="breadcrumb"><button className="breadcrumb-back" onClick={() => navigate(`/category/${question.category_id}`)}><ArrowLeft size={14} /> {question.category_name}</button><ChevronRight size={14} /><strong>题目详情</strong></div>{notice && <div className="success-notice"><Check size={16} /> {notice}</div>}<div className="detail-layout"><article className="answer-card"><div className="answer-topline"><div className="detail-category"><span className="mini-category-icon mint"><BookOpen size={15} /></span><span>{question.category_name}</span><i /><span>公共题库</span></div><div className="answer-tools"><button className="detail-tool" onClick={() => setImportOpen(true)}><FolderOpen size={16} /><span>加入我的题库</span></button><button className="detail-tool" onClick={() => setReviewOpen(true)}><Send size={15} /><span>投稿改进</span></button><button className="detail-tool" onClick={copyAnswer}><span>{copied ? '已复制' : '复制答案'}</span></button></div></div><div className="detail-title-wrap"><h1>{question.title}</h1><div className="detail-meta">公共题库 · 管理员维护</div></div><div className="answer-divider" /><div className="answer-content">{renderMarkdown(question.answer_md.split('\n'))}</div></article><aside className="detail-aside"><div className="toc-card"><div className="aside-title">题目信息</div><div className="toc-row">分类：{question.category_name}</div><div className="toc-row">来源：公共题库</div><div className="toc-divider" /><div className="aside-label">想要私有副本？</div><p className="aside-text">加入个人题库后可以自由编辑；公共题更新时，副本标题与答案会自动同步。</p></div><div className="aside-note"><Sparkles size={16} /><p>理解过程，比背下答案<br />更重要。</p><span>TAKE YOUR TIME</span></div></aside></div>{importOpen && <ImportModal ids={[question.id]} onClose={() => setImportOpen(false)} onDone={onImported} />}{reviewOpen && <ReviewModal mode="edit" target={question} categories={categories} onClose={() => setReviewOpen(false)} onDone={() => { setReviewOpen(false); setNotice('投稿已提交，等待管理员审核。可在「我的投稿」查看进度。'); }} />}</div>;
 }
 
-function MinePage({ data, setData }: { data: Question[]; setData: (questions: Question[]) => void }) {
-  const [title, setTitle] = useState(''); const [answer, setAnswer] = useState(''); const [editor, setEditor] = useState(false); const [notice, setNotice] = useState('');
-  const mine = data.filter(item => item.id.startsWith('mine-'));
-  const add = (event: FormEvent) => { event.preventDefault(); const question: Question = { id: `mine-${Date.now()}`, title: title.trim(), category: '我的题库', categoryId: 'frontend', level: '自建', tags: ['我的题库'], answer: answer.trim() }; setData([question, ...data]); setTitle(''); setAnswer(''); setEditor(false); setNotice('题目已添加到本地演示列表'); window.setTimeout(() => setNotice(''), 2200); };
-  return <div className="page-wrap inner-page"><div className="section-overline">YOUR PERSONAL SPACE</div><div className="saved-heading"><div><h1>我的题库<span className="heading-period">.</span></h1><p>整理你自己的答案和复习思路。</p></div><button className="primary-button" onClick={() => setEditor(!editor)}>{editor ? '取消' : '＋ 新建题目'}</button></div>{notice && <div className="success-notice"><Check size={16} /> {notice}</div>}{editor && <form className="question-editor" onSubmit={add}><label>题目标题<input value={title} onChange={event => setTitle(event.target.value)} placeholder="输入面试题" required /></label><label>我的答案<textarea value={answer} onChange={event => setAnswer(event.target.value)} placeholder="整理你的思路、关键词或 Markdown 答案…" rows={5} required /></label><button className="primary-button" type="submit">保存题目 <ArrowRight size={15} /></button></form>}<div className="list-toolbar"><div className="list-count">我的题目 <b>{mine.length}</b></div><span className="local-hint">此页面为前端演示，本地新增不会保存到服务器</span></div><div className="question-list">{mine.map((question, index) => <article className="question-row" key={question.id}><div className="question-number">{String(index + 1).padStart(2, '0')}</div><div className="question-row-main"><h3>{question.title}</h3><div className="question-row-meta"><span>我的题库</span><i /> 自建题目</div></div><button className="delete-question" onClick={() => setData(data.filter(item => item.id !== question.id))}><X size={16} /></button></article>)}</div>{mine.length === 0 && <div className="empty-state"><Folder size={24} /><strong>这里还是空的</strong><span>把你自己的面试题和答案整理在这里。</span></div>}</div>;
+function MinePage({ refresh }: { refresh: () => Promise<void> }) {
+  const navigate = useNavigate();
+  const [categories, setCategories] = useState<MyCategory[]>([]);
+  const [selected, setSelected] = useState<number | null>(null);
+  const [questions, setQuestions] = useState<MyQuestion[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [categoryModal, setCategoryModal] = useState<{ mode: 'create' | 'edit'; item?: MyCategory } | null>(null);
+  const [categoryName, setCategoryName] = useState('');
+  const [editor, setEditor] = useState<{ mode: 'create' | 'edit'; item?: MyQuestion } | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState<{ kind: 'category' | 'question'; id: number; name: string } | null>(null);
+  const load = async (categoryId = selected) => {
+    setLoading(true); setError('');
+    try {
+      const cats = await api.myCategories(); setCategories(cats);
+      const useId = categoryId != null && cats.some(cat => cat.id === categoryId) ? categoryId : (cats[0]?.id ?? null);
+      setSelected(useId); setQuestions(useId == null ? [] : await api.myQuestions(useId));
+    } catch (err) { setError(errorMessage(err)); }
+    finally { setLoading(false); }
+  };
+  useEffect(() => { void load(null); }, []);
+  const saveCategory = async (event: FormEvent) => {
+    event.preventDefault(); if (!categoryName.trim()) return; setError('');
+    try {
+      if (categoryModal?.mode === 'create') { const created = await api.createMyCategory(categoryName.trim()); await load(created.id); setNotice('分类已创建'); }
+      else if (categoryModal?.item) { await api.renameMyCategory(categoryModal.item.id, categoryName.trim()); await load(categoryModal.item.id); setNotice('分类已重命名'); }
+      setCategoryModal(null);
+    } catch (err) { setError(errorMessage(err)); }
+  };
+  const removeCategory = (item: MyCategory) => setConfirmDelete({ kind: 'category', id: item.id, name: item.name });
+  const saveQuestion = async (title: string, answer: string) => {
+    if (selected == null) return;
+    if (editor?.mode === 'create') await api.createMyQuestion({ category_id: selected, title, answer_md: answer });
+    else if (editor?.item) await api.updateMyQuestion(editor.item.id, { category_id: editor.item.category_id, title, answer_md: answer });
+    await load(selected); await refresh();
+    setNotice(editor?.mode === 'create' ? '题目已创建' : '题目已更新'); setEditor(null);
+  };
+  const removeQuestion = (item: MyQuestion) => setConfirmDelete({ kind: 'question', id: item.id, name: item.title });
+  const performDelete = async () => {
+    if (!confirmDelete) return;
+    setError('');
+    try {
+      if (confirmDelete.kind === 'category') { await api.deleteMyCategory(confirmDelete.id); await load(null); setNotice('分类已删除'); }
+      else { await api.deleteMyQuestion(confirmDelete.id); await load(selected); await refresh(); setNotice('题目已删除'); }
+      setConfirmDelete(null);
+    } catch (err) { setError(errorMessage(err)); setConfirmDelete(null); }
+  };
+  return <div className="page-wrap inner-page"><div className="section-overline">YOUR PERSONAL SPACE</div><div className="saved-heading"><div><h1>我的题库<span className="heading-period">.</span></h1><p>私有题库，增删改直接生效；从公共库导入的副本会随公共题更新自动同步。</p></div><button className="primary-button" onClick={() => { setCategoryName(''); setCategoryModal({ mode: 'create' }); }}><Plus size={16} /> 新建分类</button></div>{error && <div className="error-banner"><CircleAlert size={15} /> {error}</div>}{notice && <div className="success-notice"><Check size={16} /> {notice}</div>}{loading ? <Loading label="正在读取我的题库…" /> : <div className="mine-layout"><section className="mine-cats"><div className="mine-panel-head"><span>我的分类</span><b>{categories.length}</b></div>{categories.map(item => <div key={item.id} className={`mine-cat-row ${selected === item.id ? 'selected' : ''}`}><button className="mine-cat-select" onClick={() => { setSelected(item.id); void load(item.id); }}><Folder size={15} /><span>{item.name}</span>{item.name_exists && <em title="存在同名分类">同名</em>}</button><div className="mine-cat-actions"><button title="重命名" onClick={() => { setCategoryName(item.name); setCategoryModal({ mode: 'edit', item }); }}><Pencil size={13} /></button><button title="删除分类" onClick={() => removeCategory(item)}><Trash2 size={13} /></button></div></div>)}{categories.length === 0 && <div className="mine-empty-cat">还没有分类，先新建一个，或去「选题导入」挑几道公共题。</div>}</section><section className="mine-questions"><div className="mine-panel-head"><span>{categories.find(cat => cat.id === selected)?.name ?? '题目'}</span><button className="outline-button" disabled={selected == null} onClick={() => setEditor({ mode: 'create' })}><Plus size={14} /> 新建题目</button></div>{selected == null ? <div className="empty-state"><Folder size={22} /><strong>先创建一个分类</strong><span>题目需要放在分类里。</span></div> : questions.length === 0 ? <div className="empty-state"><BookOpen size={22} /><strong>这个分类还没有题目</strong><span>新建题目，或从公共题库导入。</span></div> : <div className="question-list">{questions.map((question, index) => <article className="question-row" key={question.id} onClick={() => navigate(`/question/my/${question.id}`)}><div className="question-number">{String(index + 1).padStart(2, '0')}</div><div className="question-row-main"><h3>{question.title}</h3><div className="question-row-meta">{question.source_public_id != null ? <span className="source-badge">来自公共题库 · 自动同步</span> : <span>自建题目</span>}</div></div><div className="row-end-actions" onClick={event => event.stopPropagation()}><button title="编辑" onClick={() => setEditor({ mode: 'edit', item: question })}><Pencil size={14} /></button><button title="删除" onClick={() => removeQuestion(question)}><Trash2 size={14} /></button></div><ChevronRight className="question-chevron" size={16} /></article>)}</div>}</section></div>}{categoryModal && <Modal title={categoryModal.mode === 'create' ? '新建分类' : '重命名分类'} onClose={() => setCategoryModal(null)}><form className="modal-form" onSubmit={saveCategory}><label className="form-field">分类名称<input autoFocus maxLength={255} value={categoryName} onChange={event => setCategoryName(event.target.value)} placeholder="例如：React 高频题" required /></label><div className="modal-actions"><button type="button" className="outline-button" onClick={() => setCategoryModal(null)}>取消</button><button className="primary-button" type="submit">保存</button></div></form></Modal>}{editor && <QuestionEditorModal initial={editor.item} onClose={() => setEditor(null)} onSave={saveQuestion} />}{confirmDelete && <Modal title={confirmDelete.kind === 'category' ? '删除分类' : '删除题目'} onClose={() => setConfirmDelete(null)}><div className="modal-form"><p className="confirm-text">确定删除{confirmDelete.kind === 'category' ? '分类' : '题目'}「{confirmDelete.name}」？{confirmDelete.kind === 'category' ? '分类下还有题目时不能删除。' : '收藏也会一并移除，此操作不可恢复。'}</p><div className="modal-actions"><button type="button" className="outline-button" onClick={() => setConfirmDelete(null)}>取消</button><button type="button" className="danger-button" onClick={() => void performDelete()}><Trash2 size={15} /> 确认删除</button></div></div></Modal>}</div>;
 }
 
+function MyQuestionPage({ stars, refresh }: { stars: StarItem[]; refresh: () => Promise<void> }) {
+  const { questionId = '' } = useParams();
+  const navigate = useNavigate();
+  const [question, setQuestion] = useState<MyQuestion | null>(null);
+  const [categories, setCategories] = useState<MyCategory[]>([]);
+  const [publicCategories, setPublicCategories] = useState<PublicCategory[]>([]);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [editor, setEditor] = useState(false);
+  const [reviewOpen, setReviewOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const id = Number(questionId);
+  const starred = stars.some(star => star.user_question_id === id);
+  const load = useCallback(async () => {
+    try { const [all, cats, pubCats] = await Promise.all([api.myQuestions(), api.myCategories(), api.publicCategories()]); setQuestion(all.find(item => item.id === id) ?? null); setCategories(cats); setPublicCategories(pubCats); }
+    catch (err) { setError(errorMessage(err)); }
+  }, [id]);
+  useEffect(() => { void load(); }, [load]);
+  const toggleStar = async () => {
+    setBusy(true); setError('');
+    try { if (starred) await api.unstar(id); else await api.star(id); await refresh(); } catch (err) { setError(errorMessage(err)); } finally { setBusy(false); }
+  };
+  const saveEdit = async (title: string, answer: string) => {
+    if (!question) return;
+    await api.updateMyQuestion(question.id, { category_id: question.category_id, title, answer_md: answer });
+    setEditor(false); setNotice('题目已更新'); await load(); await refresh();
+  };
+  if (error && !question) return <div className="page-wrap"><div className="error-banner"><CircleAlert size={15} /> {error}</div><div className="empty-state"><BookOpen size={24} /><strong>没有找到这道题</strong><button className="primary-button" onClick={() => navigate('/mine')}>返回我的题库</button></div></div>;
+  if (!question) return <div className="page-wrap"><Loading label="正在读取题目…" /></div>;
+  const categoryName = categories.find(cat => cat.id === question.category_id)?.name ?? '我的题库';
+  return <div className="page-wrap inner-page"><div className="breadcrumb"><button className="breadcrumb-back" onClick={() => navigate('/mine')}><ArrowLeft size={14} /> 我的题库</button><ChevronRight size={14} /><span>{categoryName}</span><ChevronRight size={14} /><strong>题目详情</strong></div>{error && <div className="error-banner"><CircleAlert size={15} /> {error}</div>}{notice && <div className="success-notice"><Check size={16} /> {notice}</div>}<div className="detail-layout"><article className="answer-card"><div className="answer-topline"><div className="detail-category"><span className="mini-category-icon mint"><Folder size={15} /></span><span>{categoryName}</span><i /><span>个人题库</span></div><div className="answer-tools"><button className={`detail-tool ${starred ? 'tool-active' : ''}`} disabled={busy} onClick={toggleStar}><Star size={16} /><span>{starred ? '已收藏' : '收藏'}</span></button><button className="detail-tool" onClick={() => setEditor(true)}><Pencil size={15} /><span>编辑</span></button><button className="detail-tool" onClick={() => setReviewOpen(true)}><Send size={15} /><span>申请收录</span></button></div></div><div className="detail-title-wrap"><h1>{question.title}</h1><div className="detail-meta">{question.source_public_id != null ? <span className="source-badge">来自公共题库 #{question.source_public_id} · 公共题更新时自动同步</span> : '自建题目 · 仅自己可见'}</div></div><div className="answer-divider" /><div className="answer-content">{renderMarkdown(question.answer_md.split('\n'))}</div></article><aside className="detail-aside"><div className="toc-card"><div className="aside-title">题目信息</div><div className="toc-row">分类：{categoryName}</div><div className="toc-row">来源：{question.source_public_id != null ? '公共题库副本' : '自建'}</div><div className="toc-divider" /><div className="aside-label">想分享给大家？</div><p className="aside-text">申请收录到公共题库，管理员审核通过后所有用户都能看到。</p></div><div className="aside-note"><Sparkles size={16} /><p>理解过程，比背下答案<br />更重要。</p><span>TAKE YOUR TIME</span></div></aside></div>{editor && <QuestionEditorModal initial={question} onClose={() => setEditor(false)} onSave={saveEdit} />}{reviewOpen && <ReviewModal mode="new" categories={publicCategories} initialTitle={question.title} initialAnswer={question.answer_md} onClose={() => setReviewOpen(false)} onDone={() => { setReviewOpen(false); setNotice('收录申请已提交，可在「我的投稿」查看进度。'); }} />}</div>;
+}
+
+function SavedPage({ stars, refresh }: { stars: StarItem[]; refresh: () => Promise<void> }) {
+  const navigate = useNavigate();
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const move = async (index: number, delta: number) => {
+    const target = index + delta; if (target < 0 || target >= stars.length) return;
+    const next = [...stars]; [next[index], next[target]] = [next[target], next[index]];
+    setBusy(true); setError('');
+    try { await api.reorderStarred(next.map(item => item.id)); await refresh(); } catch (err) { setError(errorMessage(err)); } finally { setBusy(false); }
+  };
+  const remove = async (item: StarItem) => {
+    setBusy(true); setError('');
+    try { await api.unstar(item.user_question_id); await refresh(); } catch (err) { setError(errorMessage(err)); } finally { setBusy(false); }
+  };
+  return <div className="page-wrap inner-page"><div className="section-overline">YOUR BOOKMARKS</div><div className="saved-heading"><div><h1>常看题库<span className="heading-period">.</span></h1><p>把重要的问题留在手边，复习时更从容。用右侧箭头调整顺序。</p></div><span className="saved-count"><Bookmark size={15} /> {stars.length} 道已收藏</span></div>{error && <div className="error-banner"><CircleAlert size={15} /> {error}</div>}<div className="question-list saved-list">{stars.map((item, index) => <article className="question-row" key={item.id} onClick={() => navigate(`/question/my/${item.user_question_id}`)}><div className="question-number">{String(index + 1).padStart(2, '0')}</div><div className="question-row-main"><h3>{item.title}</h3><div className="question-row-meta"><span>{item.category_name}</span>{item.source_public_id != null && <><i /><span className="source-badge">公共副本</span></>}</div></div><div className="row-end-actions" onClick={event => event.stopPropagation()}><button title="上移" disabled={busy || index === 0} onClick={() => move(index, -1)}><ArrowUp size={14} /></button><button title="下移" disabled={busy || index === stars.length - 1} onClick={() => move(index, 1)}><ArrowDown size={14} /></button><button title="取消收藏" disabled={busy} onClick={() => remove(item)}><Bookmark size={14} /></button></div><ChevronRight className="question-chevron" size={16} /></article>)}</div>{stars.length === 0 && <div className="empty-state"><Bookmark size={24} /><strong>还没有收藏题目</strong><span>在个人题目详情页点击「收藏」，把它留在这里。</span></div>}</div>;
+}
+
+function SubmissionsPage() {
+  const [reviews, setReviews] = useState<Review[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    let live = true;
+    api.myReviews().then(list => { if (live) setReviews(list); }).catch(err => { if (live) setError(errorMessage(err)); }).finally(() => { if (live) setLoading(false); });
+    return () => { live = false; };
+  }, []);
+  const statusLabel = { pending: '待审核', approved: '已通过', rejected: '已驳回' } as const;
+  return <div className="page-wrap inner-page"><div className="section-overline">YOUR CONTRIBUTIONS</div><div className="saved-heading"><div><h1>我的投稿<span className="heading-period">.</span></h1><p>向公共题库提交的新题与改进建议，管理员审核后会展示在这里。</p></div></div>{error && <div className="error-banner"><CircleAlert size={15} /> {error}</div>}{loading ? <Loading label="正在读取投稿…" /> : <div className="submission-list">{reviews.map(item => <article className="submission-card" key={item.id}><div className="submission-head"><span className={`type-chip ${item.type}`}>{item.type === 'new_question' ? '新题收录' : '内容改进'}</span><h3>{item.proposed_title}</h3><span className={`status-chip ${item.status}`}>{statusLabel[item.status]}</span></div><p className="submission-reason">{item.reason}</p>{item.admin_note && <div className="submission-note"><b>管理员备注：</b>{item.admin_note}</div>}<div className="submission-foot"><span>提交于 {new Date(item.created_at).toLocaleString('zh-CN', { hour12: false })}</span>{item.reviewed_at && <span>审核于 {new Date(item.reviewed_at).toLocaleString('zh-CN', { hour12: false })}</span>}</div></article>)}</div>}{!loading && reviews.length === 0 && <div className="empty-state"><Inbox size={24} /><strong>还没有投稿</strong><span>在公共题详情页点「投稿改进」，或在自建题详情页点「申请收录」。</span></div>}</div>;
+}
+
+function ImportModal({ ids, onClose, onDone }: { ids: number[]; onClose: () => void; onDone: (result: ImportResult) => Promise<void> }) {
+  const [categories, setCategories] = useState<MyCategory[]>([]);
+  const [target, setTarget] = useState<string>('auto');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  useEffect(() => { api.myCategories().then(setCategories).catch(err => setError(errorMessage(err))); }, []);
+  const submit = async () => {
+    setBusy(true); setError('');
+    try { const result = await api.importQuestions(ids, target === 'auto' ? null : Number(target)); await onDone(result); }
+    catch (err) { setError(errorMessage(err)); setBusy(false); }
+  };
+  return <Modal title={`加入我的题库（${ids.length} 题）`} onClose={onClose}><div className="modal-form"><label className="form-field">目标分类<select value={target} onChange={event => setTarget(event.target.value)}><option value="auto">自动创建 / 复用同名分类</option>{categories.map(cat => <option key={cat.id} value={cat.id}>{cat.name}</option>)}</select></label><p className="form-note">导入后可在「我的题库」自由编辑；重复导入的题目会自动跳过。</p>{error && <div className="error-banner"><CircleAlert size={15} /> {error}</div>}<div className="modal-actions"><button className="outline-button" onClick={onClose}>取消</button><button className="primary-button" disabled={busy} onClick={submit}>{busy ? <><LoaderCircle className="spin" size={15} /> 导入中…</> : <>确认导入 <ArrowRight size={15} /></>}</button></div></div></Modal>;
+}
+
+function ReviewModal({ mode, target, categories, initialTitle = '', initialAnswer = '', onClose, onDone }: { mode: 'new' | 'edit'; target?: PublicDetail; categories: PublicCategory[]; initialTitle?: string; initialAnswer?: string; onClose: () => void; onDone: () => void }) {
+  const [title, setTitle] = useState(initialTitle || target?.title || '');
+  const [answer, setAnswer] = useState(initialAnswer || target?.answer_md || '');
+  const [categoryId, setCategoryId] = useState<string>(categories[0] ? String(categories[0].id) : '');
+  const [reason, setReason] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const submit = async (event: FormEvent) => {
+    event.preventDefault(); setBusy(true); setError('');
+    try {
+      await api.createReview(mode === 'new'
+        ? { type: 'new_question', suggested_category_id: Number(categoryId), proposed_title: title.trim(), proposed_answer_md: answer.trim(), reason: reason.trim() }
+        : { type: 'edit_question', target_question_id: target!.id, proposed_title: title.trim(), proposed_answer_md: answer.trim(), reason: reason.trim() });
+      onDone();
+    } catch (err) { setError(errorMessage(err)); setBusy(false); }
+  };
+  return <Modal title={mode === 'new' ? '申请收录到公共题库' : '投稿改进'} onClose={onClose} wide><form className="modal-form" onSubmit={submit}>{mode === 'new' ? <label className="form-field">公共分类<select value={categoryId} onChange={event => setCategoryId(event.target.value)} required>{categories.length === 0 && <option value="">公共题库还没有分类</option>}{categories.map(cat => <option key={cat.id} value={cat.id}>{cat.name}</option>)}</select></label> : <div className="form-static"><small>目标公共题</small><b>#{target?.id} {target?.title}</b></div>}<label className="form-field">标题<input maxLength={500} value={title} onChange={event => setTitle(event.target.value)} required /></label><label className="form-field">答案（Markdown）<textarea rows={8} value={answer} onChange={event => setAnswer(event.target.value)} required /></label><label className="form-field">投稿理由<textarea rows={2} value={reason} onChange={event => setReason(event.target.value)} placeholder="说明这道题的价值或改进点…" required /></label>{error && <div className="error-banner"><CircleAlert size={15} /> {error}</div>}<div className="modal-actions"><button type="button" className="outline-button" onClick={onClose}>取消</button><button className="primary-button" type="submit" disabled={busy || (mode === 'new' && !categoryId)}>{busy ? '提交中…' : <>提交投稿 <Send size={14} /></>}</button></div></form></Modal>;
+}
+
+function QuestionEditorModal({ initial, onClose, onSave }: { initial?: { title: string; answer_md: string }; onClose: () => void; onSave: (title: string, answer: string) => Promise<void> }) {
+  const [title, setTitle] = useState(initial?.title ?? '');
+  const [answer, setAnswer] = useState(initial?.answer_md ?? '');
+  const [tab, setTab] = useState<'edit' | 'preview'>('edit');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const submit = async (event: FormEvent) => {
+    event.preventDefault(); setBusy(true); setError('');
+    try { await onSave(title.trim(), answer); } catch (err) { setError(errorMessage(err)); setBusy(false); }
+  };
+  return <Modal title={initial ? '编辑题目' : '新建题目'} onClose={onClose} wide><form className="modal-form" onSubmit={submit}><label className="form-field">题目标题<input autoFocus maxLength={500} value={title} onChange={event => setTitle(event.target.value)} placeholder="输入面试题" required /></label><div className="editor-tabs"><button type="button" className={tab === 'edit' ? 'active' : ''} onClick={() => setTab('edit')}>编辑</button><button type="button" className={tab === 'preview' ? 'active' : ''} onClick={() => setTab('preview')}>预览</button></div>{tab === 'edit' ? <label className="form-field">答案（支持 Markdown）<textarea rows={10} value={answer} onChange={event => setAnswer(event.target.value)} placeholder="整理你的思路、关键词或 Markdown 答案…" required /></label> : <div className="md-preview answer-content">{answer.trim() ? renderMarkdown(answer.split('\n')) : <span className="preview-empty">还没有内容</span>}</div>}{error && <div className="error-banner"><CircleAlert size={15} /> {error}</div>}<div className="modal-actions"><button type="button" className="outline-button" onClick={onClose}>取消</button><button className="primary-button" type="submit" disabled={busy}>{busy ? '保存中…' : <>保存题目 <Check size={15} /></>}</button></div></form></Modal>;
+}
+
+function Modal({ title, onClose, children, wide = false }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
+  return <div className="modal-backdrop" onMouseDown={event => { if (event.target === event.currentTarget) onClose(); }}><section className={`modal ${wide ? 'wide' : ''}`}><header><h2>{title}</h2><button className="icon-button" onClick={onClose} aria-label="关闭"><X size={17} /></button></header>{children}</section></div>;
+}
+function Loading({ label }: { label: string }) { return <div className="loading-state"><LoaderCircle className="spin" size={20} /><span>{label}</span></div>; }
 function renderMarkdown(lines: string[]) {
-  const output: React.ReactNode[] = []; let inCode = false; let code: string[] = []; let lang = ''; let list: string[] = [];
+  const output: ReactNode[] = []; let inCode = false; let code: string[] = []; let lang = ''; let list: string[] = [];
   const flushList = () => { if (list.length) { output.push(<ul key={`list-${output.length}`}>{list.map((item, index) => <li key={index}>{inline(item)}</li>)}</ul>); list = []; } };
   lines.forEach((raw, index) => { const line = raw.trimEnd(); if (line.startsWith('```')) { flushList(); if (!inCode) { inCode = true; code = []; lang = line.slice(3); } else { output.push(<div className="code-block" key={`code-${index}`}><div className="code-header"><span>{lang || 'CODE'}</span><span>● ● ●</span></div><pre><code>{code.join('\n')}</code></pre></div>); inCode = false; } return; } if (inCode) { code.push(raw); return; } if (!line.trim()) { flushList(); return; } if (line.startsWith('## ')) { flushList(); output.push(<h2 key={index}>{line.slice(3)}</h2>); return; } if (line.startsWith('### ')) { flushList(); output.push(<h3 key={index}>{line.slice(4)}</h3>); return; } if (/^\d+\. /.test(line)) { flushList(); const [number, ...text] = line.split(' '); output.push(<div className="answer-step" key={index}><span>{number.replace('.', '').padStart(2, '0')}</span><p>{inline(text.join(' '))}</p></div>); return; } if (line.startsWith('- ') || line.startsWith('* ')) { list.push(line.slice(2)); return; } flushList(); output.push(<p key={index}>{inline(line)}</p>); }); flushList(); return output;
 }
-function inline(text: string): React.ReactNode { return text.split(/(\*\*.*?\*\*|`[^`]+`)/g).map((part, index) => part.startsWith('**') ? <strong key={index}>{part.slice(2, -2)}</strong> : part.startsWith('`') ? <code className="inline-code" key={index}>{part.slice(1, -1)}</code> : part); }
+function inline(text: string): ReactNode { return text.split(/(\*\*.*?\*\*|`[^`]+`)/g).map((part, index) => part.startsWith('**') ? <strong key={index}>{part.slice(2, -2)}</strong> : part.startsWith('`') ? <code className="inline-code" key={index}>{part.slice(1, -1)}</code> : part); }
