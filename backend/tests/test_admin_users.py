@@ -80,6 +80,25 @@ async def test_admin_can_create_list_reset_and_disable_user(admin_client) -> Non
 
 
 @pytest.mark.asyncio
+async def test_admin_can_set_custom_password(admin_client) -> None:
+    client, _, _, _ = admin_client
+    created = await client.post("/api/admin/users", json={"username": "pw-user"})
+    assert created.status_code == 201
+    user_id = created.json()["id"]
+    old_password = created.json()["initial_password"]
+
+    too_short = await client.patch(f"/api/admin/users/{user_id}/password", json={"new_password": "short"})
+    assert too_short.status_code == 422
+    missing = await client.patch("/api/admin/users/999999/password", json={"new_password": "brand-new-pass"})
+    assert missing.status_code == 404
+
+    changed = await client.patch(f"/api/admin/users/{user_id}/password", json={"new_password": "brand-new-pass"})
+    assert changed.status_code == 204
+    assert (await client.post("/api/auth/login", json={"username": "pw-user", "password": old_password})).status_code == 401
+    assert (await client.post("/api/auth/login", json={"username": "pw-user", "password": "brand-new-pass"})).status_code == 200
+
+
+@pytest.mark.asyncio
 async def test_admin_routes_reject_anonymous_and_regular_user(admin_client) -> None:
     client, sessions, _, _ = admin_client
     assert (await client.get("/api/admin/users", headers={"cookie": ""})).status_code == 401
@@ -96,4 +115,5 @@ async def test_admin_routes_reject_anonymous_and_regular_user(admin_client) -> N
     assert (await client.get("/api/admin/users")).status_code == 403
     assert (await client.post("/api/admin/users", json={"username": "denied-again"})).status_code == 403
     assert (await client.post("/api/admin/users/1/reset-password")).status_code == 403
+    assert (await client.patch("/api/admin/users/1/password", json={"new_password": "hacked-pass-1"})).status_code == 403
     assert (await client.patch("/api/admin/users/1", json={"is_active": False})).status_code == 403

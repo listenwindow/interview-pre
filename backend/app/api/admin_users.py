@@ -43,6 +43,10 @@ class PasswordReset(BaseModel):
     initial_password: str
 
 
+class PasswordSet(BaseModel):
+    new_password: str = Field(min_length=8, max_length=128)
+
+
 @router.get("", response_model=list[UserResponse])
 async def list_users(
     _admin: Annotated[User, Depends(require_admin)],
@@ -83,6 +87,20 @@ async def reset_password(
     user.password_hash = hash_password(initial_password)
     await db.commit()
     return PasswordReset(user_id=user.id, username=user.username, initial_password=initial_password)
+
+
+@router.patch("/{user_id}/password", status_code=status.HTTP_204_NO_CONTENT)
+async def set_password(
+    user_id: int,
+    data: PasswordSet,
+    _admin: Annotated[User, Depends(require_admin)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> None:
+    user = await db.get(User, user_id)
+    if user is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+    user.password_hash = hash_password(data.new_password)
+    await db.commit()
 
 
 @router.patch("/{user_id}", response_model=UserResponse)
