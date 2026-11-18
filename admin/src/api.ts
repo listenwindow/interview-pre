@@ -46,6 +46,7 @@ export const api = {
   users: () => request<AdminUser[]>('/api/admin/users'),
   createUser: (username: string) => request<CreatedUser>('/api/admin/users', { method: 'POST', body: JSON.stringify({ username }) }),
   resetPassword: (id: number) => request<{ user_id: number; username: string; initial_password: string }>(`/api/admin/users/${id}/reset-password`, { method: 'POST' }),
+  setPassword: (id: number, newPassword: string) => request<void>(`/api/admin/users/${id}/password`, { method: 'PATCH', body: JSON.stringify({ new_password: newPassword }) }),
   updateUser: (id: number, is_active: boolean) => request<AdminUser>(`/api/admin/users/${id}`, { method: 'PATCH', body: JSON.stringify({ is_active }) }),
   categories: () => request<Category[]>('/api/admin/categories'),
   createCategory: (name: string) => request<Category>('/api/admin/categories', { method: 'POST', body: JSON.stringify({ name }) }),
