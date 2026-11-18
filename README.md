@@ -24,10 +24,34 @@
    连接信息：`localhost:5433`（本机 5432 已被系统安装的 PostgreSQL 服务占用，故映射到 5433），库 `interview_prep`，用户 `interview` / `interview_dev_pass`
    （对应 DATABASE_URL：`postgresql+asyncpg://interview:interview_dev_pass@localhost:5433/interview_prep`）
 
-2. **后端**：依赖安装、环境变量、迁移与启动 —— 见 S02/S03 步骤落地后补充。
+2. **后端**（推荐 Python 3.12；Git Bash 中执行）：
 
-3. **用户端 / 管理端**：`npm install && npm run dev` —— 见 S18/S26 步骤落地后补充。
+   ```bash
+   cd backend
+   python -m venv .venv
+   .venv/Scripts/python.exe -m pip install -r requirements.txt
+   cp .env.example .env    # 根据本机配置修改；不要提交 .env
+   .venv/Scripts/python.exe -m alembic upgrade head
+   # 首次创建管理员：先在 .env 中设置 ADMIN_USERNAME 与 ADMIN_PASSWORD
+   .venv/Scripts/python.exe -m scripts.init_admin
+   .venv/Scripts/python.exe -m pytest -q
+   .venv/Scripts/python.exe -m uvicorn app.main:app --reload
+   ```
+
+   启动后访问 `http://127.0.0.1:8000/api/health`，应返回 `{"status":"ok"}`。
+
+3. **用户端**：
+
+   ```bash
+   cd web
+   npm install
+   npm run dev
+   ```
+
+   打开终端显示的网址（默认 `http://localhost:5173`）。当前为前端演示版，登录表单填任意非空用户名和密码即可查看页面；登录、收藏和个人题目尚未接入后端。细节见 [web/README.md](web/README.md)。
+
+4. **管理端**：仍待 S26 脚手架步骤实现。
 
 ## 环境变量
 
-后端读取 `.env`（不入库，模板见 `backend/.env.example`，S02 创建）。生产环境注意 `COOKIE_SECURE=true`、`CORS_ORIGINS` 白名单与子域名约束。
+后端读取 `.env`（不入库，模板见 `backend/.env.example`）。生产环境注意 `COOKIE_SECURE=true`、`CORS_ORIGINS` 白名单与子域名约束。

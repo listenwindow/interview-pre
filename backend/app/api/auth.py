@@ -1,0 +1,72 @@
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, HTTPException, Response, status
+from pydantic import BaseModel, Field
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.api.deps import get_current_user, unauthorized
+from app.core.config import settings
+from app.core.security import create_access_token, hash_password, verify_password
+from app.db.session import get_db
+from app.models.user import User
+
+router = APIRouter(prefix="/api/auth", tags=["auth"])
+
+
+class LoginRequest(BaseModel):
+    username: str
+    password: str
+
+
+class PasswordChange(BaseModel):
+    old_password: str
+    new_password: str = Field(min_length=8)
+
+
+class UserResponse(BaseModel):
+    id: int
+    username: str
+    role: str
+    is_active: bool
+
+    model_config = {"from_attributes": True}
+
+
+@router.post("/login", response_model=UserResponse)
+async def login(data: LoginRequest, response: Response, db: Annotated[AsyncSession, Depends(get_db)]) -> User:
+    user = await db.scalar(select(User).where(User.username == data.username))
+    if user is None or not user.is_active or not verify_password(data.password, user.password_hash):
+        raise unauthorized()
+    response.set_cookie(
+        "access_token",
+        create_access_token(user.id),
+        httponly=True,
+        secure=settings.cookie_secure,
+        samesite="lax",
+        max_age=settings.jwt_expire_minutes * 60,
+        path="/",
+    )
+    return user
+
+
+@router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
+async def logout(response: Response) -> None:
+    response.delete_cookie("access_token", path="/", secure=settings.cookie_secure, httponly=True, samesite="lax")
+
+
+@router.get("/me", response_model=UserResponse)
+async def me(current_user: Annotated[User, Depends(get_current_user)]) -> User:
+    return current_user
+
+
+@router.post("/change-password", status_code=status.HTTP_204_NO_CONTENT)
+async def change_password(
+    data: PasswordChange,
+    current_user: Annotated[User, Depends(get_current_user)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> None:
+    if not verify_password(data.old_password, current_user.password_hash):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Current password is incorrect")
+    current_user.password_hash = hash_password(data.new_password)
+    await db.commit()

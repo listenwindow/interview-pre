@@ -1,0 +1,99 @@
+import uuid
+from collections.abc import AsyncIterator
+
+import httpx
+import pytest
+import pytest_asyncio
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.pool import NullPool
+
+from app.core.config import settings
+from app.core.security import hash_password
+from app.db.session import get_db
+from app.main import app
+from app.models.user import User
+
+
+@pytest_asyncio.fixture
+async def admin_client() -> AsyncIterator[tuple[httpx.AsyncClient, async_sessionmaker[AsyncSession], str, str]]:
+    test_engine = create_async_engine(settings.database_url, poolclass=NullPool)
+    try:
+        async with test_engine.connect() as connection:
+            transaction = await connection.begin()
+            sessions = async_sessionmaker(connection, expire_on_commit=False, join_transaction_mode="create_savepoint")
+            username = f"admin_{uuid.uuid4().hex}"
+            async with sessions() as db:
+                db.add(User(username=username, password_hash=hash_password("admin-password"), role="admin"))
+                await db.commit()
+
+            async def override_db() -> AsyncIterator[AsyncSession]:
+                async with sessions() as db:
+                    yield db
+
+            app.dependency_overrides[get_db] = override_db
+            try:
+                async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://testserver") as client:
+                    login = await client.post("/api/auth/login", json={"username": username, "password": "admin-password"})
+                    assert login.status_code == 200
+                    admin_token = client.cookies.get("access_token")
+                    assert admin_token
+                    yield client, sessions, username, admin_token
+            finally:
+                app.dependency_overrides.clear()
+                await transaction.rollback()
+    finally:
+        await test_engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_admin_can_create_list_reset_and_disable_user(admin_client) -> None:
+    client, sessions, _, admin_token = admin_client
+    created = await client.post("/api/admin/users", json={"username": "managed-user"})
+    assert created.status_code == 201
+    data = created.json()
+    assert data["role"] == "user"
+    assert len(data["initial_password"]) >= 16
+
+    duplicate = await client.post("/api/admin/users", json={"username": "managed-user"})
+    assert duplicate.status_code == 409
+
+    users = await client.get("/api/admin/users")
+    assert users.status_code == 200
+    assert any(user["username"] == "managed-user" for user in users.json())
+
+    reset = await client.post(f"/api/admin/users/{data['id']}/reset-password")
+    assert reset.status_code == 200
+    assert reset.json()["initial_password"] != data["initial_password"]
+    old_login = await client.post("/api/auth/login", json={"username": "managed-user", "password": data["initial_password"]})
+    assert old_login.status_code == 401
+    new_login = await client.post("/api/auth/login", json={"username": "managed-user", "password": reset.json()["initial_password"]})
+    assert new_login.status_code == 200
+    new_token = new_login.cookies.get("access_token")
+    assert new_token
+    client.cookies.set("access_token", admin_token)
+
+    disable = await client.patch(f"/api/admin/users/{data['id']}", json={"is_active": False})
+    assert disable.status_code == 200 and disable.json()["is_active"] is False
+    assert (await client.get("/api/auth/me", cookies={"access_token": new_token})).status_code == 401
+    assert (await client.post("/api/auth/login", json={"username": "managed-user", "password": reset.json()["initial_password"]})).status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_admin_routes_reject_anonymous_and_regular_user(admin_client) -> None:
+    client, sessions, _, _ = admin_client
+    assert (await client.get("/api/admin/users", headers={"cookie": ""})).status_code == 401
+    assert (await client.post("/api/admin/users", json={"username": "denied"})).status_code == 201
+    # 登录为普通用户后，所有管理端点都必须拒绝该身份。
+    client.cookies.clear()
+    login = await client.post("/api/auth/login", json={"username": "regular", "password": "regular-password"})
+    assert login.status_code == 401
+    async with sessions() as db:
+        db.add(User(username="regular", password_hash=hash_password("regular-password"), role="user"))
+        await db.commit()
+    login = await client.post("/api/auth/login", json={"username": "regular", "password": "regular-password"})
+    assert login.status_code == 200
+    assert (await client.get("/api/admin/users")).status_code == 403
+    assert (await client.post("/api/admin/users", json={"username": "denied-again"})).status_code == 403
+    assert (await client.post("/api/admin/users/1/reset-password")).status_code == 403
+    assert (await client.patch("/api/admin/users/1", json={"is_active": False})).status_code == 403

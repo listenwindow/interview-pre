@@ -1,0 +1,191 @@
+import uuid
+from collections.abc import AsyncIterator
+
+import httpx
+import pytest
+import pytest_asyncio
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.pool import NullPool
+
+from app.core.config import settings
+from app.core.security import hash_password
+from app.db.session import get_db
+from app.main import app
+from app.models.user import User
+from app.models.user_bank import StarredQuestion
+
+
+@pytest_asyncio.fixture
+async def my_context() -> AsyncIterator[tuple[httpx.AsyncClient, async_sessionmaker[AsyncSession], str, str, str]]:
+    test_engine = create_async_engine(settings.database_url, poolclass=NullPool)
+    try:
+        async with test_engine.connect() as connection:
+            transaction = await connection.begin()
+            sessions = async_sessionmaker(connection, expire_on_commit=False, join_transaction_mode="create_savepoint")
+            suffix = uuid.uuid4().hex
+            admin_name, user_a, user_b = f"my_admin_{suffix}", f"my_a_{suffix}", f"my_b_{suffix}"
+            async with sessions() as db:
+                db.add_all([
+                    User(username=admin_name, password_hash=hash_password("password"), role="admin"),
+                    User(username=user_a, password_hash=hash_password("password"), role="user"),
+                    User(username=user_b, password_hash=hash_password("password"), role="user"),
+                ])
+                await db.commit()
+
+            async def override_db() -> AsyncIterator[AsyncSession]:
+                async with sessions() as db:
+                    yield db
+
+            app.dependency_overrides[get_db] = override_db
+            try:
+                async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://testserver") as client:
+                    yield client, sessions, admin_name, user_a, user_b
+            finally:
+                app.dependency_overrides.clear()
+                await transaction.rollback()
+    finally:
+        await test_engine.dispose()
+
+
+async def login(client: httpx.AsyncClient, username: str) -> None:
+    result = await client.post("/api/auth/login", json={"username": username, "password": "password"})
+    assert result.status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_my_category_crud_and_duplicate_hint(my_context) -> None:
+    client, _, _, user_a, _ = my_context
+    await login(client, user_a)
+    first = await client.post("/api/my/categories", json={"name": "Python"})
+    assert first.status_code == 201 and first.json()["name_exists"] is False
+    second = await client.post("/api/my/categories", json={"name": "Python"})
+    assert second.status_code == 201 and second.json()["name_exists"] is True
+    category_id = first.json()["id"]
+    renamed = await client.patch(f"/api/my/categories/{category_id}", json={"name": "Python 基础"})
+    assert renamed.status_code == 200 and renamed.json()["name"] == "Python 基础"
+    assert (await client.delete(f"/api/my/categories/{category_id}")).status_code == 204
+    assert (await client.delete(f"/api/my/categories/{category_id}")).status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_my_bank_isolation_between_users(my_context) -> None:
+    client, _, _, user_a, user_b = my_context
+    await login(client, user_a)
+    category = (await client.post("/api/my/categories", json={"name": "私有"})).json()
+    question = (await client.post("/api/my/questions", json={"category_id": category["id"], "title": "A 的题", "answer_md": "答案"})).json()
+
+    client.cookies.clear()
+    await login(client, user_b)
+    assert (await client.get("/api/my/categories")).json() == []
+    assert (await client.get("/api/my/questions")).json() == []
+    assert (await client.get(f"/api/my/questions?category_id={category['id']}")).status_code == 404
+    assert (await client.patch(f"/api/my/categories/{category['id']}", json={"name": "篡改"})).status_code == 404
+    assert (await client.delete(f"/api/my/categories/{category['id']}")).status_code == 404
+    assert (await client.patch(f"/api/my/questions/{question['id']}", json={"category_id": category["id"], "title": "篡改", "answer_md": "x"})).status_code == 404
+    assert (await client.delete(f"/api/my/questions/{question['id']}")).status_code == 404
+    assert (await client.post("/api/starred", json={"user_question_id": question["id"]})).status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_my_question_crud_move_and_nonempty_category_delete(my_context) -> None:
+    client, _, _, user_a, _ = my_context
+    await login(client, user_a)
+    cat1 = (await client.post("/api/my/categories", json={"name": "分类一"})).json()
+    cat2 = (await client.post("/api/my/categories", json={"name": "分类二"})).json()
+    q1 = (await client.post("/api/my/questions", json={"category_id": cat1["id"], "title": "题一", "answer_md": "a"})).json()
+    q2 = (await client.post("/api/my/questions", json={"category_id": cat1["id"], "title": "题二", "answer_md": "b"})).json()
+    assert q2["sort_order"] == q1["sort_order"] + 1
+    assert (await client.delete(f"/api/my/categories/{cat1['id']}")).status_code == 409
+
+    moved = await client.patch(f"/api/my/questions/{q1['id']}", json={"category_id": cat2["id"], "title": "题一改", "answer_md": "a2"})
+    assert moved.status_code == 200 and moved.json()["category_id"] == cat2["id"] and moved.json()["sort_order"] == 0
+    assert (await client.get(f"/api/my/questions?category_id={cat1['id']}")).json()[0]["id"] == q2["id"]
+    assert (await client.delete(f"/api/my/questions/{q2['id']}")).status_code == 204
+    assert (await client.delete(f"/api/my/categories/{cat1['id']}")).status_code == 204
+
+
+@pytest.mark.asyncio
+async def test_my_reorder_persists(my_context) -> None:
+    client, _, _, user_a, _ = my_context
+    await login(client, user_a)
+    cat1 = (await client.post("/api/my/categories", json={"name": "一"})).json()
+    cat2 = (await client.post("/api/my/categories", json={"name": "二"})).json()
+    reordered = await client.put("/api/my/categories/reorder", json={"ids": [cat2["id"], cat1["id"]]})
+    assert reordered.status_code == 200
+    assert [c["id"] for c in (await client.get("/api/my/categories")).json()] == [cat2["id"], cat1["id"]]
+    assert (await client.put("/api/my/categories/reorder", json={"ids": [cat2["id"]]})).status_code == 400
+
+    q1 = (await client.post("/api/my/questions", json={"category_id": cat1["id"], "title": "题一", "answer_md": "a"})).json()
+    q2 = (await client.post("/api/my/questions", json={"category_id": cat1["id"], "title": "题二", "answer_md": "b"})).json()
+    result = await client.put("/api/my/questions/reorder", json={"category_id": cat1["id"], "ids": [q2["id"], q1["id"]]})
+    assert result.status_code == 200
+    assert [q["id"] for q in (await client.get(f"/api/my/questions?category_id={cat1['id']}")).json()] == [q2["id"], q1["id"]]
+
+
+@pytest.mark.asyncio
+async def test_starred_idempotent_reorder_and_cascade(my_context) -> None:
+    client, sessions, _, user_a, _ = my_context
+    await login(client, user_a)
+    category = (await client.post("/api/my/categories", json={"name": "收藏分类"})).json()
+    q1 = (await client.post("/api/my/questions", json={"category_id": category["id"], "title": "题一", "answer_md": "a"})).json()
+    q2 = (await client.post("/api/my/questions", json={"category_id": category["id"], "title": "题二", "answer_md": "b"})).json()
+
+    star1 = await client.post("/api/starred", json={"user_question_id": q1["id"]})
+    assert star1.status_code == 201 and star1.json()["category_name"] == "收藏分类"
+    star2 = await client.post("/api/starred", json={"user_question_id": q2["id"]})
+    again = await client.post("/api/starred", json={"user_question_id": q1["id"]})
+    assert again.json()["id"] == star1.json()["id"]
+    assert len((await client.get("/api/starred")).json()) == 2
+
+    reordered = await client.put("/api/starred/reorder", json={"ids": [star2.json()["id"], star1.json()["id"]]})
+    assert reordered.status_code == 200
+    assert [s["user_question_id"] for s in (await client.get("/api/starred")).json()] == [q2["id"], q1["id"]]
+
+    assert (await client.delete(f"/api/starred/{q2['id']}")).status_code == 204
+    assert (await client.delete(f"/api/starred/{q2['id']}")).status_code == 404
+    assert (await client.delete(f"/api/my/questions/{q1['id']}")).status_code == 204
+    assert (await client.get("/api/starred")).json() == []
+    async with sessions() as db:
+        owner = await db.scalar(select(User).where(User.username == user_a))
+        assert (await db.scalars(select(StarredQuestion).where(StarredQuestion.owner_id == owner.id))).all() == []
+
+
+@pytest.mark.asyncio
+async def test_import_public_questions_deep_copy_skip_and_propagation(my_context) -> None:
+    client, _, admin_name, user_a, _ = my_context
+    await login(client, admin_name)
+    public_category = (await client.post("/api/admin/categories", json={"name": "公共分类"})).json()
+    p1 = (await client.post("/api/admin/questions", json={"category_id": public_category["id"], "title": "公共题一", "answer_md": "答案一"})).json()
+    p2 = (await client.post("/api/admin/questions", json={"category_id": public_category["id"], "title": "公共题二", "answer_md": "答案二"})).json()
+    p3 = (await client.post("/api/admin/questions", json={"category_id": public_category["id"], "title": "公共题三", "answer_md": "答案三"})).json()
+
+    client.cookies.clear()
+    await login(client, user_a)
+    imported = await client.post("/api/my/questions/import", json={"public_question_ids": [p1["id"], p2["id"]]})
+    assert imported.status_code == 200
+    body = imported.json()
+    assert body["skipped_public_question_ids"] == []
+    assert [q["title"] for q in body["imported"]] == ["公共题一", "公共题二"]
+    assert body["imported"][0]["source_public_id"] == p1["id"] and body["imported"][0]["source_version"] == 1
+    categories = (await client.get("/api/my/categories")).json()
+    assert [c["name"] for c in categories] == ["公共分类"]
+    target_id = body["target_category_id"]
+
+    again = await client.post("/api/my/questions/import", json={"public_question_ids": [p1["id"], p2["id"]]})
+    assert again.json()["imported"] == [] and again.json()["skipped_public_question_ids"] == [p1["id"], p2["id"]]
+    assert (await client.post("/api/my/questions/import", json={"public_question_ids": [999999]})).status_code == 404
+
+    own_category = (await client.post("/api/my/categories", json={"name": "自建"})).json()
+    appended = await client.post("/api/my/questions/import", json={"public_question_ids": [p3["id"]], "target_category_id": own_category["id"]})
+    assert appended.json()["imported"][0]["sort_order"] == 0
+    assert appended.json()["target_category_id"] == own_category["id"]
+
+    client.cookies.clear()
+    await login(client, admin_name)
+    edit = await client.patch(f"/api/admin/questions/{p1['id']}", json={"category_id": public_category["id"], "title": "公共题一改", "answer_md": "新答案"})
+    assert edit.json()["version"] == 2
+    client.cookies.clear()
+    await login(client, user_a)
+    copies = (await client.get(f"/api/my/questions?category_id={target_id}")).json()
+    assert copies[0]["title"] == "公共题一改" and copies[0]["answer_md"] == "新答案" and copies[0]["source_version"] == 2

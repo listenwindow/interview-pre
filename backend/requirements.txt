@@ -1,0 +1,14 @@
+fastapi
+uvicorn[standard]
+sqlalchemy[asyncio]>=2.0,<2.1
+asyncpg
+alembic
+pydantic-settings
+pydantic
+argon2-cffi
+pyjwt
+openai>=1,<3
+python-multipart
+pytest
+pytest-asyncio
+httpx

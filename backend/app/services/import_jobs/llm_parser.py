@@ -1,0 +1,72 @@
+import json
+import logging
+
+from openai import AsyncOpenAI
+from pydantic import ValidationError
+
+from app.core.config import settings
+from app.schemas.imports import ParsedDraft
+
+logger = logging.getLogger(__name__)
+
+
+class LLMParserError(Exception):
+    """模型调用失败或返回内容不符合题目结构时抛出。"""
+
+
+def _parse_json_items(content: str) -> list[ParsedDraft]:
+    text = content.strip()
+    if text.startswith("```"):
+        text = text.split("\n", 1)[1] if "\n" in text else text[3:]
+        if text.rstrip().endswith("```"):
+            text = text.rstrip()[:-3].rstrip()
+    start, end = text.find("["), text.rfind("]")
+    if start < 0 or end < start:
+        raise LLMParserError("模型没有返回 JSON 题目数组")
+    try:
+        raw_items = json.loads(text[start : end + 1])
+    except json.JSONDecodeError as exc:
+        raise LLMParserError("模型返回的 JSON 格式无效") from exc
+    if not isinstance(raw_items, list):
+        raise LLMParserError("模型返回结果必须是 JSON 数组")
+    try:
+        return [ParsedDraft.model_validate({**item, "is_deleted": False}) for item in raw_items]
+    except ValidationError as exc:
+        raise LLMParserError("模型返回题目字段不完整或类型不正确") from exc
+
+
+async def parse_all_pasted_text(text: str) -> list[ParsedDraft]:
+    """把用户粘贴的整段文本一次性交给小模型，并校验拆出的所有题目。"""
+    if not settings.llm_base_url or not settings.llm_api_key or not settings.llm_model:
+        raise LLMParserError("尚未配置 LLM_BASE_URL、LLM_API_KEY 和 LLM_MODEL")
+    client = AsyncOpenAI(base_url=settings.llm_base_url, api_key=settings.llm_api_key, max_retries=0, timeout=120.0)
+    try:
+        response = await client.chat.completions.create(
+            model=settings.llm_model,
+            temperature=0,
+            messages=[
+                {
+                    "role": "system",
+                    "content": (
+                        "你负责整理用户粘贴的面试题文本。一次解析完整段落，拆出所有问答对，保留答案原意，不要补写或编造。"
+                        "只输出 JSON 数组，每项固定包含 category_name、title、answer_md 三个字符串字段。"
+                        "无法判断分类时 category_name 填写未分类；不要将解释文字放在 JSON 数组之外。"
+                    ),
+                },
+                {"role": "user", "content": text},
+            ],
+        )
+        content = response.choices[0].message.content or ""
+        return _parse_json_items(content)
+    except LLMParserError:
+        raise
+    except Exception as exc:
+        logger.exception("整段面试题文本解析失败")
+        raise LLMParserError("模型调用失败或响应无法读取，请稍后重试") from exc
+    finally:
+        await client.close()
+
+
+async def parse_chunk_with_llm(raw_text: str) -> list[ParsedDraft]:
+    """兼容旧的逐块解析入口，委托给整段解析函数。"""
+    return await parse_all_pasted_text(raw_text)

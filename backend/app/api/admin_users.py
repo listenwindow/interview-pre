@@ -1,0 +1,101 @@
+import secrets
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, HTTPException, status
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.api.deps import require_admin
+from app.core.security import hash_password
+from app.db.session import get_db
+from app.models.user import User
+
+router = APIRouter(prefix="/api/admin/users", tags=["admin-users"])
+
+
+# 响应模型明确白名单字段，避免将密码哈希等内部信息返回给前端。
+class UserCreate(BaseModel):
+    username: str = Field(min_length=1, max_length=100)
+
+
+class UserUpdate(BaseModel):
+    is_active: bool
+
+
+class UserResponse(BaseModel):
+    id: int
+    username: str
+    role: str
+    is_active: bool
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class UserCreated(UserResponse):
+    initial_password: str
+
+
+class PasswordReset(BaseModel):
+    user_id: int
+    username: str
+    initial_password: str
+
+
+@router.get("", response_model=list[UserResponse])
+async def list_users(
+    _admin: Annotated[User, Depends(require_admin)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> list[User]:
+    result = await db.scalars(select(User).order_by(User.id))
+    return list(result.all())
+
+
+@router.post("", response_model=UserCreated, status_code=status.HTTP_201_CREATED)
+async def create_user(
+    data: UserCreate,
+    _admin: Annotated[User, Depends(require_admin)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> UserCreated:
+    initial_password = secrets.token_urlsafe(12)
+    user = User(username=data.username, password_hash=hash_password(initial_password), role="user")
+    db.add(user)
+    try:
+        await db.commit()
+    except IntegrityError as exc:
+        await db.rollback()
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Username already exists") from exc
+    await db.refresh(user)
+    return UserCreated(**UserResponse.model_validate(user).model_dump(), initial_password=initial_password)
+
+
+@router.post("/{user_id}/reset-password", response_model=PasswordReset)
+async def reset_password(
+    user_id: int,
+    _admin: Annotated[User, Depends(require_admin)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> PasswordReset:
+    user = await db.get(User, user_id)
+    if user is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+    initial_password = secrets.token_urlsafe(12)
+    user.password_hash = hash_password(initial_password)
+    await db.commit()
+    return PasswordReset(user_id=user.id, username=user.username, initial_password=initial_password)
+
+
+@router.patch("/{user_id}", response_model=UserResponse)
+async def update_user(
+    user_id: int,
+    data: UserUpdate,
+    _admin: Annotated[User, Depends(require_admin)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> User:
+    user = await db.get(User, user_id)
+    if user is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+    user.is_active = data.is_active
+    await db.commit()
+    await db.refresh(user)
+    return user
