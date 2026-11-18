@@ -30,6 +30,14 @@ export type CreatedUser = AdminUser & { initial_password: string };
 export type Category = { id: number; name: string; sort_order: number };
 export type Question = { id: number; category_id: number; title: string; answer_md: string; sort_order: number; version: number };
 export type Draft = { category_name: string; title: string; answer_md: string; is_deleted?: boolean; possible_duplicate_of?: number | null; duplicate_title?: string | null; duplicate_score?: number | null };
+export type ReviewRequest = {
+  id: number; user_id: number; username: string; type: 'new_question' | 'edit_question';
+  target_question_id: number | null; suggested_category_id: number | null;
+  proposed_title: string; proposed_answer_md: string; reason: string;
+  status: 'pending' | 'approved' | 'rejected'; reviewer_id: number | null; admin_note: string | null;
+  created_at: string; reviewed_at: string | null;
+};
+export type PublicQuestionDetail = { id: number; title: string; sort_order: number; answer_md: string; category_id: number; category_name: string };
 
 export const api = {
   login: (username: string, password: string) => request<AdminUser>('/api/auth/login', { method: 'POST', body: JSON.stringify({ username, password }) }),
@@ -52,6 +60,10 @@ export const api = {
   parseImport: (text: string) => request<{ items: Draft[] }>('/api/admin/imports/parse', { method: 'POST', body: JSON.stringify({ text }) }),
   previewImport: (items: Draft[]) => request<{ items: Draft[] }>('/api/admin/imports/preview', { method: 'POST', body: JSON.stringify({ items }) }),
   commitImport: (items: Draft[]) => request<{ imported_count: number }>('/api/admin/imports/commit', { method: 'POST', body: JSON.stringify({ items }) }),
+  reviews: (status: string) => request<ReviewRequest[]>(`/api/admin/review-requests?status=${status}`),
+  approveReview: (id: number) => request<ReviewRequest>(`/api/admin/review-requests/${id}/approve`, { method: 'POST' }),
+  rejectReview: (id: number, adminNote: string) => request<ReviewRequest>(`/api/admin/review-requests/${id}/reject`, { method: 'POST', body: JSON.stringify({ admin_note: adminNote }) }),
+  publicQuestion: (id: number) => request<PublicQuestionDetail>(`/api/public/questions/${id}`),
 };
 
 export function errorMessage(error: unknown): string {
