@@ -1,7 +1,8 @@
 # 项目实现记录与阅读索引
 
 - [管理端前端当前状态](ADMIN_FRONTEND_STATUS.md)：后台页面、API 对接、启动和限制。
-- [S18–S20、S23：用户端前端原型](WEB_FRONTEND_STATUS.md)
+- [S18–S20、S23：用户端前端原型](WEB_FRONTEND_STATUS.md)（已过期，仅作历史参考；现状见下条）
+- [S18–S20、S22–S23、S25：用户端接入真实 API](STEP_S18-S25_WEB.md)：演示数据已全部删除，浏览器验收记录。
 - [后端架构导览](BACKEND_ARCHITECTURE.md)：前端同学版目录地图、请求流程和关键代码解释。
 - [批量导入操作说明](BULK_IMPORT.md)：管理员粘贴、预览并确认入库的前后端接口流程。
 - [S02：后端骨架](STEP_S02.md)
@@ -22,6 +23,7 @@
 - [S15：用户投稿 API](STEP_S15.md)
 - [S16：管理端审核 API](STEP_S16.md)
 - [S17：AI 对话 SSE 接口](STEP_S17.md)（待真实模型流式验证）
+- [S29：管理端审核中心页](STEP_S29.md)
 - [实施计划](IMPLEMENTATION_PLAN.md)：全项目步骤状态和接口约定。
 
 从 S05 起，每个完成的步骤都应在 `docs/STEP_Sxx.md` 写操作、原理和验证记录；代码注释优先使用中文，必要的标准名称、协议字段与 API 标识保留原文。
