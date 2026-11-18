@@ -76,6 +76,16 @@ async def test_admin_public_bank_crud_and_reorder(bank_context) -> None:
 
 
 @pytest.mark.asyncio
+async def test_admin_bank_rejects_non_admin(bank_context) -> None:
+    client, _, _, user_name = bank_context
+    assert (await client.post("/api/auth/login", json={"username": user_name, "password": "password"})).status_code == 200
+    assert (await client.get("/api/admin/categories")).status_code == 403
+    assert (await client.post("/api/admin/categories", json={"name": "越权分类"})).status_code == 403
+    assert (await client.get("/api/admin/questions")).status_code == 403
+    assert (await client.post("/api/admin/questions", json={"category_id": 1, "title": "越权题", "answer_md": "x"})).status_code == 403
+
+
+@pytest.mark.asyncio
 async def test_public_bank_requires_login_and_returns_lightweight_lists(bank_context) -> None:
     client, sessions, admin_name, user_name = bank_context
     assert (await client.get("/api/public/categories")).status_code == 401
