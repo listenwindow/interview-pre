@@ -234,16 +234,16 @@ dist
 docker login --username=你的阿里云账号全名 crpi-03m2l1cdrgnq2i2q.cn-hangzhou.personal.cr.aliyuncs.com
 
 # 后端
-docker build -t crpi-03m2l1cdrgnq2i2q.cn-hangzhou.personal.cr.aliyuncs.com/interview-pre/interview-api:v1 ./backend
+docker build --provenance=false --sbom=false -t crpi-03m2l1cdrgnq2i2q.cn-hangzhou.personal.cr.aliyuncs.com/interview-pre/interview-api:v1 ./backend
 docker push crpi-03m2l1cdrgnq2i2q.cn-hangzhou.personal.cr.aliyuncs.com/interview-pre/interview-api:v1
 
 # 用户端（注入生产 API 地址）
-docker build --build-arg VITE_API_BASE_URL=https://api.xxx.com \
+docker build --provenance=false --sbom=false --build-arg VITE_API_BASE_URL=https://api.xxx.com \
   -t crpi-03m2l1cdrgnq2i2q.cn-hangzhou.personal.cr.aliyuncs.com/interview-pre/interview-web:v1 ./web
 docker push crpi-03m2l1cdrgnq2i2q.cn-hangzhou.personal.cr.aliyuncs.com/interview-pre/interview-web:v1
 
 # 管理端
-docker build --build-arg VITE_API_BASE_URL=https://api.xxx.com \
+docker build --provenance=false --sbom=false --build-arg VITE_API_BASE_URL=https://api.xxx.com \
   -t crpi-03m2l1cdrgnq2i2q.cn-hangzhou.personal.cr.aliyuncs.com/interview-pre/interview-admin:v1 ./admin
 docker push crpi-03m2l1cdrgnq2i2q.cn-hangzhou.personal.cr.aliyuncs.com/interview-pre/interview-admin:v1
 ```
@@ -324,6 +324,7 @@ SAE 控制台 → 应用 → 「部署历史/版本记录」→ 选上一个镜�
 
 | 现象 | 原因 / 解决 |
 |---|---|
+| push 时层全部 Pushed 但最后报 `unknown manifest class for application/vnd.oci.empty.v1+json` | 新版 Docker 默认附加 provenance/SBOM 证明，ACR 个人版不识别该清单格式。构建时加 `--provenance=false --sbom=false` 重建再推（有缓存，重建很快；云效 Flow 的镜像构建任务如遇到同样报错，在构建参数里加同样选项） |
 | 本地构建报 `auth.docker.io` 超时 | 国内直连 Docker Hub 不通。用国内镜像源拉基础镜像再打回标准标签：`docker pull docker.m.daocloud.io/library/python:3.12-slim && docker tag docker.m.daocloud.io/library/python:3.12-slim python:3.12-slim`（node:20-alpine、nginx:1.27-alpine 同理），然后正常 build。云效 Flow 构建集群在阿里云内网，一般不受此影响 |
 | 域名打不开、提示未备案 | 大陆服务器必须 ICP 备案，先用 SAE 临时域名调试 |
 | 前端登录成功但刷新就掉线 | Cookie 没带上：检查是否 HTTPS + `COOKIE_SECURE=true`；前后端是否同一主域名（见 5.3 说明） |
