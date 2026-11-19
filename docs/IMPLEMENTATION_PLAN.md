@@ -155,8 +155,8 @@ LLM_MODEL              # 如 deepseek-chat
 | S27 | 管理端：公共题库管理页（分类/题目 CRUD） | P8 管理端 | 已完成（API 已接） |
 | S28 | 管理端：批量导入页（粘贴→解析→预览→确认） | P8 管理端 | 已完成（API 已接） |
 | S29 | 管理端：审核中心页 + 账号管理页 | P8 管理端 | 已完成（API 已接，浏览器验收通过） |
-| S30 | 端到端联调验收 + 部署准备（Dockerfile/环境变量/平台配置） | P9 交付 | 未开始 |
-| S31 | 部署上线与生产冒烟测试（由用户执行配合） | P9 交付 | 未开始 |
+| S30 | 端到端联调验收 + 部署准备（Dockerfile/环境变量/平台配置） | P9 交付 | 进行中（部署准备已完成：三 Dockerfile/compose/nginx 反代/本地冒烟；E2E_CHECKLIST.md 未编写） |
+| S31 | 部署上线与生产冒烟测试（由用户执行配合） | P9 交付 | 进行中（改本地 compose + Cloudflare 免费隧道；生产栈已跑、dev 数据已迁、双隧道已通、一键脚本已交付；待重启演练与最终验收） |
 
 ### 执行日志（每个步骤完成后追加一行）
 
@@ -185,6 +185,8 @@ LLM_MODEL              # 如 deepseek-chat
 | 局域网访问 | 2026-11-19 | 完成 | 为手机真机预览改造：两端 API 地址默认改为 `http://<访问主机名>:8000`（VITE_API_BASE_URL 仍可覆盖）；后端改 `--host 0.0.0.0` 监听；.env CORS_ORIGINS 增加 http://192.168.31.250:5173/5174。经 IP 实测 health/两端页面/CORS 预检全部通过，两端 build 通过；README 启动说明同步更新。手机访问 http://192.168.31.250:5173（用户端）/5174（管理端） |
 | 部署准备（S30 前置） | 2026-11-19 | 完成 | 新增 docs/DEPLOY_ALIYUN.md：ACR + SAE + RDS PostgreSQL Serverless + 云效 Flow（Gitee 推送触发）完整教程，含 SAE 环境变量清单、域名 HTTPS 与 Cookie 同站约束、SSE 超时、回滚与安全检查清单。三个 Dockerfile + nginx.conf + .dockerignore 已落仓库（backend/web/admin），教程镜像地址已替换为用户实际 ACR 个人版地址（crpi-03m2l1cdrgnq2i2q.cn-hangzhou.personal.cr.aliyuncs.com/interview-pre/*）。本地构建三个镜像全部成功（api 358MB / web、admin 各 74MB；Docker Hub 直连超时，基础镜像经 DaoCloud 镜像源拉取后重打标签）；冒烟测试通过：api 容器连本地库自动迁移+启动+health 200，两端 nginx 首页与 SPA 路由回退 200，测试容器已清理。用户自行推送时遇 ACR 个人版不识别新版 Docker provenance 清单（unknown manifest class），教程已补充 `--provenance=false --sbom=false` 重建方案并同步第六节构建命令；待用户重推确认 |
 | 部署选型定稿（S30） | 2026-11-19 | 完成 | 按用户用量（单人、约 1h/天、需外网+24h 在线、本机可关机）重新选型：放弃 SAE（按秒待命费不划算），定稿轻量服务器促销机（约 99 元/年）+ docker compose 四容器全家桶。新增 docker-compose.prod.yml（db/api/web/admin，仅暴露 80/8080）；两端 nginx.conf 增加 /api 同源反代（SSE 不缓冲、300s 超时）；api.ts 的 API_BASE 改 `??` 以支持空 VITE_API_BASE_URL=相对路径；三镜像以 provenance=false 重建完毕。本地四容器冒烟通过：两前端 /api/health 经反代 200、页面与 SPA 回退 200、/api/auth/me 401 JSON 正常，测试栈与测试 volume 已清理。新增 docs/DEPLOY_SERVER.md 最终教程（购买/防火墙/加速器/scp 两文件/ACR 拉镜像/init_admin/验收/运维/CI-CD 衔接/域名 HTTPS），DEPLOY_ALIYUN.md 归档备选 |
+| 生产数据迁移 | 2026-11-20 | 完成 | 用户隧道登录报 401：根因为生产库是全新空库（仅 init_admin 的 admin），非链路故障。应用户学习要求讲解并执行 pg_dump 迁移四步：开发库 `pg_dump --data-only --disable-triggers --exclude-table=alembic_version` 导出 → 删除生产库冲突 admin 行 → `psql -v ON_ERROR_STOP=1` 导入 → count 核对（2 用户/6 公共题）一致，临时 dump 已删。迁移命令已逐条教学，用户可要求清空生产库重练 |
+| 本地隧道一键脚本（S31） | 2026-11-20 | 完成 | 用户取消购服务器，改本地 compose + Cloudflare 快速隧道（0 元、电脑常开）。新增 start-tunnels.bat / start-tunnels.ps1（UTF-8 BOM）：双击起两条隧道（80/8080，最小化窗口 + --logfile），轮询日志 60s 提取 trycloudflare 网址写入桌面「隧道网址.txt」并自动打开；含防重复启动（cloudflared 进程检查）、旧日志清理、生产栈健康探测警告。防重复分支自测通过（不影响现有隧道），主路径待用户关旧隧道窗口后演练。另交付重启恢复清单：登录 Windows → docker ps 五 Up → 重跑脚本抄新网址 → 手机验收 |
 
 ---
 
