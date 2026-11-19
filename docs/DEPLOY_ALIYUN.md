@@ -79,19 +79,21 @@ ADMIN_USERNAME=admin ADMIN_PASSWORD='你的强密码' python -m scripts.init_adm
 1. 控制台 → 容器镜像服务 → **个人版实例**（免费）→ 设置 Registry 登录密码（记住，CI 要用）。
 2. 创建命名空间，如 `interview-pre`（设为**私有**）。
 3. 在该命名空间下创建 3 个仓库：`interview-api`、`interview-web`、`interview-admin`，类型选「本地仓库」。
-4. 记下镜像地址格式（地域按你实际的换）：
+4. 镜像仓库地址（已创建完成，直接用这三个）：
 
 ```
-registry.cn-hangzhou.aliyuncs.com/interview-pre/interview-api
-registry.cn-hangzhou.aliyuncs.com/interview-pre/interview-web
-registry.cn-hangzhou.aliyuncs.com/interview-pre/interview-admin
+crpi-03m2l1cdrgnq2i2q.cn-hangzhou.personal.cr.aliyuncs.com/interview-pre/interview-api
+crpi-03m2l1cdrgnq2i2q.cn-hangzhou.personal.cr.aliyuncs.com/interview-pre/interview-web
+crpi-03m2l1cdrgnq2i2q.cn-hangzhou.personal.cr.aliyuncs.com/interview-pre/interview-admin
 ```
 
 > 建议 ACR、SAE、RDS 选**同一地域**（如杭州），镜像拉取走内网快且免流量费。
 
 ---
 
-## 四、三个 Dockerfile（放进仓库）
+## 四、三个 Dockerfile（已放入仓库）
+
+> 以下文件已创建在仓库中：`backend/Dockerfile`、`backend/.dockerignore`、`web/Dockerfile`、`web/nginx.conf`、`web/.dockerignore`、`admin/Dockerfile`、`admin/nginx.conf`、`admin/.dockerignore`。本节保留内容供理解原理，无需再手动创建。
 
 ### 4.1 `backend/Dockerfile`
 
@@ -114,7 +116,7 @@ CMD ["sh", "-c", "python -m alembic upgrade head && python -m uvicorn app.main:a
 
 要点：
 - **不要把 `.env` 打进镜像**（`.dockerignore` 里排除），所有配置走 SAE 环境变量。
-- `alembic` 目录和 `alembic.ini` 的实际路径以仓库为准，COPY 前核对一下。
+- `alembic` 目录和 `alembic.ini` 已按仓库实际路径核对并 COPY。
 
 `backend/.dockerignore`：
 
@@ -223,25 +225,27 @@ dist
 
 ## 六、首次手动验证（先跑通，再自动化）
 
+> 进度：三个镜像已在本地构建并冒烟测试通过（tag `v1`）。**注意**：当前两个前端镜像构建时注入的是占位地址 `https://api.example.com`，域名确定后需带真实 `VITE_API_BASE_URL` 重新构建再推送；后端镜像不受影响可直接推。剩余步骤：docker login → push → SAE 部署。
+
 在本机（装了 Docker Desktop）项目根目录执行：
 
 ```bash
 # 登录 ACR（用第三节设置的密码）
-docker login --username=你的阿里云账号全名 registry.cn-hangzhou.aliyuncs.com
+docker login --username=你的阿里云账号全名 crpi-03m2l1cdrgnq2i2q.cn-hangzhou.personal.cr.aliyuncs.com
 
 # 后端
-docker build -t registry.cn-hangzhou.aliyuncs.com/interview-pre/interview-api:v1 ./backend
-docker push registry.cn-hangzhou.aliyuncs.com/interview-pre/interview-api:v1
+docker build -t crpi-03m2l1cdrgnq2i2q.cn-hangzhou.personal.cr.aliyuncs.com/interview-pre/interview-api:v1 ./backend
+docker push crpi-03m2l1cdrgnq2i2q.cn-hangzhou.personal.cr.aliyuncs.com/interview-pre/interview-api:v1
 
 # 用户端（注入生产 API 地址）
 docker build --build-arg VITE_API_BASE_URL=https://api.xxx.com \
-  -t registry.cn-hangzhou.aliyuncs.com/interview-pre/interview-web:v1 ./web
-docker push registry.cn-hangzhou.aliyuncs.com/interview-pre/interview-web:v1
+  -t crpi-03m2l1cdrgnq2i2q.cn-hangzhou.personal.cr.aliyuncs.com/interview-pre/interview-web:v1 ./web
+docker push crpi-03m2l1cdrgnq2i2q.cn-hangzhou.personal.cr.aliyuncs.com/interview-pre/interview-web:v1
 
 # 管理端
 docker build --build-arg VITE_API_BASE_URL=https://api.xxx.com \
-  -t registry.cn-hangzhou.aliyuncs.com/interview-pre/interview-admin:v1 ./admin
-docker push registry.cn-hangzhou.aliyuncs.com/interview-pre/interview-admin:v1
+  -t crpi-03m2l1cdrgnq2i2q.cn-hangzhou.personal.cr.aliyuncs.com/interview-pre/interview-admin:v1 ./admin
+docker push crpi-03m2l1cdrgnq2i2q.cn-hangzhou.personal.cr.aliyuncs.com/interview-pre/interview-admin:v1
 ```
 
 然后在 SAE 三个应用里分别选 `v1` 镜像部署。验证清单：
@@ -320,6 +324,7 @@ SAE 控制台 → 应用 → 「部署历史/版本记录」→ 选上一个镜�
 
 | 现象 | 原因 / 解决 |
 |---|---|
+| 本地构建报 `auth.docker.io` 超时 | 国内直连 Docker Hub 不通。用国内镜像源拉基础镜像再打回标准标签：`docker pull docker.m.daocloud.io/library/python:3.12-slim && docker tag docker.m.daocloud.io/library/python:3.12-slim python:3.12-slim`（node:20-alpine、nginx:1.27-alpine 同理），然后正常 build。云效 Flow 构建集群在阿里云内网，一般不受此影响 |
 | 域名打不开、提示未备案 | 大陆服务器必须 ICP 备案，先用 SAE 临时域名调试 |
 | 前端登录成功但刷新就掉线 | Cookie 没带上：检查是否 HTTPS + `COOKIE_SECURE=true`；前后端是否同一主域名（见 5.3 说明） |
 | 跨域报错 | `CORS_ORIGINS` 少了该前端域名，或写成了 `http://` 而实际是 `https://` |

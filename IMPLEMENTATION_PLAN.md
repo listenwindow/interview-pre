@@ -183,7 +183,7 @@ LLM_MODEL              # 如 deepseek-chat
 | 文档 | 2026-11-19 | 完成 | 新增 docs/API_REFERENCE.md：全部接口的方法/路径/鉴权/请求/响应/错误码与排序、传播、去重等约定，供前端对接 |
 | LLM 接入（S10/S17 联调） | 2026-11-19 | 完成 | 应用户要求接入火山方舟豆包模型（doubao-seed-2-0-lite-260428，推理接入点 ep-20260910190808-p87jm），仅更新 backend/.env 的 LLM_BASE_URL/LLM_API_KEY/LLM_MODEL 三项，无代码改动。实测：AI 对话 SSE 流式回答正常、user/assistant 两条消息落库；批量导入整段解析正确拆出 2 道题并自动归类。S10、S17 由「待真实模型联调」转为已完成。临时测试账号与数据已清理 |
 | 局域网访问 | 2026-11-19 | 完成 | 为手机真机预览改造：两端 API 地址默认改为 `http://<访问主机名>:8000`（VITE_API_BASE_URL 仍可覆盖）；后端改 `--host 0.0.0.0` 监听；.env CORS_ORIGINS 增加 http://192.168.31.250:5173/5174。经 IP 实测 health/两端页面/CORS 预检全部通过，两端 build 通过；README 启动说明同步更新。手机访问 http://192.168.31.250:5173（用户端）/5174（管理端） |
-| 部署准备（S30 前置） | 2026-11-19 | 完成 | 新增 docs/DEPLOY_ALIYUN.md：ACR + SAE + RDS PostgreSQL Serverless + 云效 Flow（Gitee 推送触发）完整教程，含三个 Dockerfile/nginx 配置、SAE 环境变量清单、域名 HTTPS 与 Cookie 同站约束、SSE 超时、回滚与安全检查清单。Dockerfile 等文件尚未落仓库，待用户开始部署时生成 |
+| 部署准备（S30 前置） | 2026-11-19 | 完成 | 新增 docs/DEPLOY_ALIYUN.md：ACR + SAE + RDS PostgreSQL Serverless + 云效 Flow（Gitee 推送触发）完整教程，含 SAE 环境变量清单、域名 HTTPS 与 Cookie 同站约束、SSE 超时、回滚与安全检查清单。三个 Dockerfile + nginx.conf + .dockerignore 已落仓库（backend/web/admin），教程镜像地址已替换为用户实际 ACR 个人版地址（crpi-03m2l1cdrgnq2i2q.cn-hangzhou.personal.cr.aliyuncs.com/interview-pre/*）。本地构建三个镜像全部成功（api 358MB / web、admin 各 74MB；Docker Hub 直连超时，基础镜像经 DaoCloud 镜像源拉取后重打标签）；冒烟测试通过：api 容器连本地库自动迁移+启动+health 200，两端 nginx 首页与 SPA 路由回退 200，测试容器已清理。待用户 docker login ACR 后推送镜像 |
 
 ---
 
