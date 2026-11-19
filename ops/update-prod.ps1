@@ -1,5 +1,5 @@
 ﻿$ErrorActionPreference = 'Stop'
-Set-Location $PSScriptRoot
+Set-Location (Split-Path $PSScriptRoot -Parent)
 
 Write-Host '=== Interview-pre 生产栈一键更新 ==='
 Write-Host '原理: 重做镜像+换容器; 隧道与网址不变, 数据卷不变, 不碰 down -v'

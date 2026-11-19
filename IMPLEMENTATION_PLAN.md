@@ -188,6 +188,7 @@ LLM_MODEL              # 如 deepseek-chat
 | 生产数据迁移 | 2026-11-20 | 完成 | 用户隧道登录报 401：根因为生产库是全新空库（仅 init_admin 的 admin），非链路故障。应用户学习要求讲解并执行 pg_dump 迁移四步：开发库 `pg_dump --data-only --disable-triggers --exclude-table=alembic_version` 导出 → 删除生产库冲突 admin 行 → `psql -v ON_ERROR_STOP=1` 导入 → count 核对（2 用户/6 公共题）一致，临时 dump 已删。迁移命令已逐条教学，用户可要求清空生产库重练 |
 | 本地隧道一键脚本（S31） | 2026-11-20 | 完成 | 用户取消购服务器，改本地 compose + Cloudflare 快速隧道（0 元、电脑常开）。新增 start-tunnels.bat / start-tunnels.ps1（UTF-8 BOM）：双击起两条隧道（80/8080，最小化窗口 + --logfile），轮询日志 60s 提取 trycloudflare 网址写入桌面「隧道网址.txt」并自动打开；含防重复启动（cloudflared 进程检查）、旧日志清理、生产栈健康探测警告。防重复分支自测通过（不影响现有隧道），主路径待用户关旧隧道窗口后演练。另交付重启恢复清单：登录 Windows → docker ps 五 Up → 重跑脚本抄新网址 → 手机验收 |
 | 生产更新一键脚本（S31） | 2026-11-20 | 完成 | 新增 update-prod.bat / update-prod.ps1（UTF-8 BOM）：双击出菜单（1 用户端 / 2 管理端 / 3 两前端 / 4 后端 / 5 全部 / 6 仅刷新 .env，回车默认 5），对应 `docker compose -f docker-compose.prod.yml up -d --build <svc>`（6 为 --force-recreate api）；前置检查 Docker 在跑，构建失败不换容器（旧容器继续服务），后置轮询 health 30s，更新后端时打印 api 最近 15 行日志供核对 alembic 迁移。语法解析自测通过，实跑演练待用户下次改页面时执行。更新不影响隧道与网址 |
+| 运维脚本归拢 ops/（S31） | 2026-11-20 | 完成 | 应用户要求四个脚本 git mv 至根目录 ops/（start-tunnels.bat/.ps1、update-prod.bat/.ps1），新增 ops/README.md 说明（两脚本使用时机/菜单/保险/共用备忘：双库不互通、看生产库 psql 命令、加账号正路、备份、重启口诀）。修正移动后路径依赖：update-prod.ps1 工作目录改为脚本父目录（项目根）、bat cd 到 %~dp0..；start-tunnels 无 cwd 依赖不受影响。新位置语法解析与防重复分支自测通过 |
 
 ---
 
