@@ -1,6 +1,7 @@
 # 项目实现记录与阅读索引
 
 - [接口文档（前端对接版）](API_REFERENCE.md)：全部接口的方法/路径/鉴权/请求/响应/错误码与通用约定。
+- [阿里云部署教程](DEPLOY_ALIYUN.md)：ACR 镜像仓库 + SAE Serverless + RDS + 云效 Flow 对接 Gitee 的 CI/CD 自动部署。
 
 - [管理端前端当前状态](ADMIN_FRONTEND_STATUS.md)：后台页面、API 对接、启动和限制。
 - [S18–S20、S23：用户端前端原型](WEB_FRONTEND_STATUS.md)（已过期，仅作历史参考；现状见下条）
