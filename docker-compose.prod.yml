@@ -1,0 +1,60 @@
+# 生产/服务器一键全家桶：数据库 + 后端 + 两前端
+# 用法：docker compose -f docker-compose.prod.yml up -d
+# 浏览器入口：http://<主机>/ （用户端）、http://<主机>:8080/ （管理端）
+# /api 由前端 nginx 同源反代到 api 容器，无需 CORS、无需暴露 8000/5432 端口
+services:
+  db:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: interview_prep
+      POSTGRES_USER: interview
+      POSTGRES_PASSWORD: interview_dev_pass
+    volumes:
+      - pgdata_prod:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U interview -d interview_prep"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  api:
+    image: crpi-03m2l1cdrgnq2i2q.cn-hangzhou.personal.cr.aliyuncs.com/interview-pre/interview-api:v1
+    build: ./backend
+    restart: unless-stopped
+    env_file: ./backend/.env
+    environment:
+      DATABASE_URL: postgresql+asyncpg://interview:interview_dev_pass@db:5432/interview_prep
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+    depends_on:
+      db:
+        condition: service_healthy
+    expose:
+      - "8000"
+
+  web:
+    image: crpi-03m2l1cdrgnq2i2q.cn-hangzhou.personal.cr.aliyuncs.com/interview-pre/interview-web:v1
+    build:
+      context: ./web
+      args:
+        VITE_API_BASE_URL: ""
+    restart: unless-stopped
+    ports:
+      - "80:80"
+    depends_on:
+      - api
+
+  admin:
+    image: crpi-03m2l1cdrgnq2i2q.cn-hangzhou.personal.cr.aliyuncs.com/interview-pre/interview-admin:v1
+    build:
+      context: ./admin
+      args:
+        VITE_API_BASE_URL: ""
+    restart: unless-stopped
+    ports:
+      - "8080:80"
+    depends_on:
+      - api
+
+volumes:
+  pgdata_prod:

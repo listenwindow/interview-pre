@@ -1,5 +1,9 @@
 # 阿里云部署教程：ACR 镜像仓库 + SAE Serverless + 云效 Flow 自动部署
 
+> **⚠️ 已归档备选方案（2026-11-19）**：按实际用量（单人、每天约 1 小时、需 24h 在线）重新选型后，
+> 最终采用**轻量服务器 + Docker Compose 全家桶**（约 99 元/年），见 [DEPLOY_SERVER.md](DEPLOY_SERVER.md)。
+> 本文保留作 Serverless 链路学习参考；其中 Dockerfile、ACR、云效 Flow 配置仍被新方案复用。
+
 > 面向本项目（FastAPI 后端 + web/admin 两个 Vite React 前端 + PostgreSQL）。
 > 代码仓库：Gitee `wan_xian_hong/interview-pre`。
 > 目标：推送代码到 Gitee → 云效 Flow 自动构建 Docker 镜像 → 推到 ACR → 自动部署到 SAE，全程不用手动登服务器。

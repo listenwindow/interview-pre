@@ -1,7 +1,8 @@
 # 项目实现记录与阅读索引
 
 - [接口文档（前端对接版）](API_REFERENCE.md)：全部接口的方法/路径/鉴权/请求/响应/错误码与通用约定。
-- [阿里云部署教程](DEPLOY_ALIYUN.md)：ACR 镜像仓库 + SAE Serverless + RDS + 云效 Flow 对接 Gitee 的 CI/CD 自动部署。
+- [阿里云部署教程（归档备选）](DEPLOY_ALIYUN.md)：ACR + SAE Serverless + RDS + 云效 Flow 的 Serverless 链路学习参考。
+- [部署教程·最终方案](DEPLOY_SERVER.md)：轻量服务器 + docker-compose.prod.yml 四容器全家桶（约 99 元/年），含购买、加速器、ACR 拉镜像、验收、运维与 CI/CD 衔接。
 
 - [管理端前端当前状态](ADMIN_FRONTEND_STATUS.md)：后台页面、API 对接、启动和限制。
 - [S18–S20、S23：用户端前端原型](WEB_FRONTEND_STATUS.md)（已过期，仅作历史参考；现状见下条）

@@ -1,4 +1,4 @@
-const API_BASE = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.replace(/\/$/, '') || `http://${window.location.hostname}:8000`;
+const API_BASE = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.replace(/\/$/, '') ?? `http://${window.location.hostname}:8000`;
 
 type ApiError = Error & { status?: number; detail?: string };
 
