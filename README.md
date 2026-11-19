@@ -35,10 +35,10 @@
    # 首次创建管理员：先在 .env 中设置 ADMIN_USERNAME 与 ADMIN_PASSWORD
    .venv/Scripts/python.exe -m scripts.init_admin
    .venv/Scripts/python.exe -m pytest -q
-   .venv/Scripts/python.exe -m uvicorn app.main:app --reload
+   .venv/Scripts/python.exe -m uvicorn app.main:app --host 0.0.0.0 --reload
    ```
 
-   启动后访问 `http://127.0.0.1:8000/api/health`，应返回 `{"status":"ok"}`。
+   启动后访问 `http://127.0.0.1:8000/api/health`，应返回 `{"status":"ok"}`。`--host 0.0.0.0` 允许局域网设备（如手机）通过本机 IP 访问。
 
 3. **用户端**：
 
@@ -48,9 +48,17 @@
    npm run dev
    ```
 
-   打开终端显示的网址（默认 `http://localhost:5173`）。当前为前端演示版，登录表单填任意非空用户名和密码即可查看页面；登录、收藏和个人题目尚未接入后端。细节见 [web/README.md](web/README.md)。
+   打开终端显示的网址（默认 `http://localhost:5173`）。已接入真实后端 API；手机与电脑在同一局域网时，可用 `http://<电脑IP>:5173` 访问（API 地址随访问主机名自适应，需后端以 `--host 0.0.0.0` 启动且 CORS 包含该来源）。
 
-4. **管理端**：仍待 S26 脚手架步骤实现。
+4. **管理端**：
+
+   ```bash
+   cd admin
+   npm install
+   npm run dev
+   ```
+
+   默认 `http://localhost:5174`，局域网访问方式同上。
 
 ## 环境变量
 
