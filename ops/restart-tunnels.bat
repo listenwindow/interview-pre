@@ -5,4 +5,4 @@ powershell -NoProfile -Command "Get-Process cloudflared -ErrorAction SilentlyCon
 timeout /t 2 /nobreak >nul
 powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0start-tunnels.ps1"
 echo.
-pause
+pause
