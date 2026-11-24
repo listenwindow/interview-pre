@@ -7,8 +7,12 @@
 |---|---|---|
 | `start-tunnels.bat` | **重启电脑后**（或隧道窗口被关掉后） | 起两条隧道，把新网址写进桌面「隧道网址.txt」并自动打开 |
 | `update-prod.bat` | **改完代码、在 dev 验证通过后** | 菜单选要更新哪端，重做镜像+换容器，把改动发布到隧道环境 |
+| `status-check.bat` | **网址打不开/怀疑断了时** | 一键体检：本机栈、隧道进程、两条网址的健康码，直接给结论和下一步 |
+| `restart-tunnels.bat` | 体检确认是隧道问题 | 强杀 cloudflared 重起两条隧道，新网址写进 txt |
+| `watchdog-setup.bat` | **一台电脑只需注册一次** | 注册「每 5 分钟自动探活、失联自动重启隧道」的计划任务 |
 
-每个脚本 = `.bat`（双击入口）+ `.ps1`（实际逻辑）。ps1 带 UTF-8 BOM，**编辑时别丢 BOM**，否则中文乱码。
+每个脚本 = `.bat`（双击入口）+ `.ps1`（实际逻辑）。
+编码注意：**ps1 带 UTF-8 BOM；bat 是 GBK + CRLF（cmd 原生编码）**。用编辑器另存时别改编码，否则中文乱码、甚至命令被切坏跑不起来。
 
 ---
 
@@ -29,6 +33,7 @@
 - 防重复：检测到 cloudflared 已在跑 → 提示并不再新起，直接打开现有 txt
 - 想停隧道：任务管理器结束 cloudflared.exe，或重启电脑
 - 60 秒没抓到网址：看日志 `%TEMP%\interview-tunnels\web.log / admin.log`
+- 重跑前会自动把旧 `web.log/admin.log` **归档**成 `web-时间戳.log`（不删除）：既能防止把旧网址当成新结果，又保留上次断线的现场
 - 脚本会先探测 `localhost/api/health`，不通只警告（Docker 没起），隧道照建
 
 ## 二、update-prod：改完代码发布到隧道环境
@@ -61,7 +66,46 @@
 - 改 `.env` 用选项 6（.env 不在镜像里，--build 感知不到）
 - 更新不需要 git push、不需要 ACR push（镜像从本地工作区构建）
 
-## 三、共用备忘（容易忘的都在这）
+## 三、status-check + restart-tunnels：隧道断了怎么办
+
+免费快速隧道会静默死掉：cloudflared 进程还在、但 Cloudflare 那边的网址已经不通（无 SLA、可能被限流/回收）。
+典型症状：**页面还能打开（浏览器缓存的 SPA），但接口全挂**，换浏览器/无痕就白屏。
+
+所以先分层判断，再动手：
+
+1. **本机栈**：`localhost/api/health` 通不通 → 不通是 Docker/容器问题，与隧道无关，去 `docker ps` 看容器
+2. **本地隧道入口**：`localhost:80/8080` 通 → 本机没问题，问题在 Cloudflare 那层
+3. **公网网址**：txt 里的两条 trycloudflare 网址 HTTP 代码是不是 200 → 不是就是这个网址死了
+
+`status-check.bat` 把上面三步一次跑完并给结论：
+- 本机栈不通 → 提示去查容器（它不管你 Docker）
+- 隧道死 → 问你要不要立刻 `restart-tunnels.bat`（输 y 回车即重起，拿新网址）
+- 全通 → 那多半是你拿着旧网址，或以缓存页面误判，以 txt 最新网址为准
+
+## 四、watchdog：自动守护（注册一次，长期有效）
+
+计划任务 `InterviewPre-TunnelWatchdog` 每 5 分钟跑一次 `watchdog.ps1`（无窗口），逻辑：
+
+1. 先探本机栈：`localhost/api/health` 不通 → 只记一行日志，**不碰隧道**（隧道没问题，别乱重启）
+2. 探 txt 里两条公网网址，各记连败次数；同时数 cloudflared 进程
+3. 触发自动恢复的条件（满足其一）：
+   - cloudflared 进程少于 2 个（窗口被关/进程崩了）
+   - 任一条网址**连续 2 次**探活失败（即连续 10 分钟不通）
+4. 恢复动作 = 归档旧日志 → 杀掉 cloudflared → 重起两条隧道 → 轮询 60 秒抓新网址 → 重写桌面 txt（首行标「watchdog 自动恢复」）
+5. **15 分钟冷却**：重启后 15 分钟内不再重启，避免 Cloudflare 抽风时反复杀进程
+
+文件与命令：
+- 日志：`%TEMP%\interview-tunnels\watchdog.log`（每次一行：探活结果、连败数、进程数、冷却状态）
+- 状态：`%TEMP%\interview-tunnels\watchdog-state.json`（连败计数、上次重启时间、冷却截止）
+- 暂停守护：`schtasks /Change /TN "InterviewPre-TunnelWatchdog" /DISABLE`
+- 恢复守护：`schtasks /Change /TN "InterviewPre-TunnelWatchdog" /ENABLE`
+- 卸载：`schtasks /Delete /TN "InterviewPre-TunnelWatchdog" /F`
+- 重装/覆盖：再双击一次 `watchdog-setup.bat`（/F 覆盖）
+
+限制：网址变了它不会通知你（靠桌面 txt，重写后可以重开记事本看）；只在**登录桌面**后运行；
+如果 Cloudflare 长期不给活路，最终解法是第三层——买便宜域名 + 命名隧道固定网址。
+
+## 五、共用备忘（容易忘的都在这）
 
 - **两套数据库不互通**：dev 前端 5173/5174 → 开发库（容器 interview_prep_db，本机 5433）；
   隧道网址 / localhost:80 / :8080 → 生产库（容器 interview-pre-db-1）。生产库是 2026-11-20 的开发库快照，此后不同步
@@ -75,4 +119,4 @@
 - 数据备份：`docker exec interview-pre-db-1 pg_dump -U interview interview_prep > 备份.sql`（加 --data-only 则仅数据）
 - 以后想固定网址：买便宜域名托管 Cloudflare 换命名隧道；或恢复服务器方案（docs/DEPLOY_SERVER.md，同份 compose 原样搬）
 
-口诀：**重启双击 start-tunnels 抄新网址；改码双击 update-prod 选端发布；隧道不动网址不变，强刷验收几秒中断。**
+口诀：**重启双击 start-tunnels 抄新网址；改码双击 update-prod 选端发布；网址打不开先 status-check 体检；watchdog 每 5 分钟自动兜底；隧道不动网址不变，强刷验收几秒中断。**

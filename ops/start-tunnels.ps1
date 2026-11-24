@@ -24,13 +24,15 @@ if (-not $stackOk) {
 }
 
 New-Item -ItemType Directory -Path $logDir -Force | Out-Null
-# 清旧日志，否则会把上一次运行的旧网址当成本次结果
-Remove-Item (Join-Path $logDir '*.log') -ErrorAction SilentlyContinue
+# 归档旧日志而非删除：避免把上次旧网址当成本次结果，同时保留上次断连的现场
+Get-ChildItem $logDir -Filter '*.log' -ErrorAction SilentlyContinue |
+    Where-Object { $_.BaseName -in @('web', 'admin') } |
+    ForEach-Object { Move-Item $_.FullName (Join-Path $logDir ("{0}-{1}.log" -f $_.BaseName, (Get-Date -Format 'yyyyMMdd-HHmmss'))) -Force }
 $webLog = Join-Path $logDir 'web.log'
 $adminLog = Join-Path $logDir 'admin.log'
 
-Start-Process -FilePath $cf -ArgumentList "tunnel --url http://localhost:80 --logfile `"$webLog`"" -WindowStyle Minimized
-Start-Process -FilePath $cf -ArgumentList "tunnel --url http://localhost:8080 --logfile `"$adminLog`"" -WindowStyle Minimized
+Start-Process -FilePath $cf -ArgumentList "tunnel --url http://localhost:80 --protocol http2 --logfile `"$webLog`"" -WindowStyle Minimized
+Start-Process -FilePath $cf -ArgumentList "tunnel --url http://localhost:8080 --protocol http2 --logfile `"$adminLog`"" -WindowStyle Minimized
 
 function Get-TunnelUrl($log) {
     if (-not (Test-Path $log)) { return $null }
