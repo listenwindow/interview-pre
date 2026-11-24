@@ -124,6 +124,10 @@ if ($needRestart) {
     $state.lastRestart = (Get-Date).ToString('s')
     $state.nextRestartAfter = (Get-Date).AddMinutes(15).ToString('s')
     Log "恢复完成 web=$($result.web) admin=$($result.admin)"
+    try {
+        $desp = "原因: $reason`n`n用户端: $($result.web)`n管理端: $($result.admin)`n`nwatchdog 已自动重启隧道并更新桌面 txt, 手机书签请更新。"
+        & (Join-Path $PSScriptRoot 'send-push.ps1') -Title 'Interview-pre 隧道已自动恢复' -Desp $desp
+    } catch { }
 }
 
 $state | ConvertTo-Json | Out-File -Encoding utf8 $stateFile

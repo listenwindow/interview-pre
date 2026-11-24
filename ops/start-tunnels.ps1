@@ -66,6 +66,12 @@ $lines = @(
 $lines | Out-File -FilePath $txt -Encoding utf8
 Invoke-Item $txt
 
+# 推微信（未配置 push.key 时静默跳过；推送失败不影响隧道）
+try {
+    $desp = "时间: $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')`n`n用户端: $(if ($webUrl) { $webUrl } else { '未获取到' })`n管理端: $(if ($adminUrl) { $adminUrl } else { '未获取到' })`n`n桌面「隧道网址.txt」已同步, 手机书签请更新为新网址。"
+    & (Join-Path $PSScriptRoot 'send-push.ps1') -Title 'Interview-pre 隧道网址已更新' -Desp $desp
+} catch { }
+
 Write-Host "用户端:  $webUrl"
 Write-Host "管理端:  $adminUrl"
 Write-Host "已写入并打开: $txt" -ForegroundColor Green

@@ -156,7 +156,7 @@ LLM_MODEL              # 如 deepseek-chat
 | S28 | 管理端：批量导入页（粘贴→解析→预览→确认） | P8 管理端 | 已完成（API 已接） |
 | S29 | 管理端：审核中心页 + 账号管理页 | P8 管理端 | 已完成（API 已接，浏览器验收通过） |
 | S30 | 端到端联调验收 + 部署准备（Dockerfile/环境变量/平台配置） | P9 交付 | 进行中（部署准备已完成：三 Dockerfile/compose/nginx 反代/本地冒烟；E2E_CHECKLIST.md 未编写） |
-| S31 | 部署上线与生产冒烟测试（由用户执行配合） | P9 交付 | 进行中（改本地 compose + Cloudflare 免费隧道；生产栈已跑、dev 数据已迁、双隧道已通、一键脚本已交付；隧道自愈 watchdog 已注册运行；待重启演练与最终验收） |
+| S31 | 部署上线与生产冒烟测试（由用户执行配合） | P9 交付 | 进行中（改本地 compose + Cloudflare 免费隧道；生产栈已跑、dev 数据已迁、双隧道已通、一键脚本已交付；隧道自愈 watchdog 已注册运行、微信推送已接；待重启演练与最终验收） |
 
 ### 执行日志（每个步骤完成后追加一行）
 
@@ -189,6 +189,7 @@ LLM_MODEL              # 如 deepseek-chat
 | 本地隧道一键脚本（S31） | 2026-11-20 | 完成 | 用户取消购服务器，改本地 compose + Cloudflare 快速隧道（0 元、电脑常开）。新增 start-tunnels.bat / start-tunnels.ps1（UTF-8 BOM）：双击起两条隧道（80/8080，最小化窗口 + --logfile），轮询日志 60s 提取 trycloudflare 网址写入桌面「隧道网址.txt」并自动打开；含防重复启动（cloudflared 进程检查）、旧日志清理、生产栈健康探测警告。防重复分支自测通过（不影响现有隧道），主路径待用户关旧隧道窗口后演练。另交付重启恢复清单：登录 Windows → docker ps 五 Up → 重跑脚本抄新网址 → 手机验收 |
 | 生产更新一键脚本（S31） | 2026-11-20 | 完成 | 新增 update-prod.bat / update-prod.ps1（UTF-8 BOM）：双击出菜单（1 用户端 / 2 管理端 / 3 两前端 / 4 后端 / 5 全部 / 6 仅刷新 .env，回车默认 5），对应 `docker compose -f docker-compose.prod.yml up -d --build <svc>`（6 为 --force-recreate api）；前置检查 Docker 在跑，构建失败不换容器（旧容器继续服务），后置轮询 health 30s，更新后端时打印 api 最近 15 行日志供核对 alembic 迁移。语法解析自测通过，实跑演练待用户下次改页面时执行。更新不影响隧道与网址 |
 | 运维脚本归拢 ops/（S31） | 2026-11-20 | 完成 | 应用户要求四个脚本 git mv 至根目录 ops/（start-tunnels.bat/.ps1、update-prod.bat/.ps1），新增 ops/README.md 说明（两脚本使用时机/菜单/保险/共用备忘：双库不互通、看生产库 psql 命令、加账号正路、备份、重启口诀）。修正移动后路径依赖：update-prod.ps1 工作目录改为脚本父目录（项目根）、bat cd 到 %~dp0..；start-tunnels 无 cwd 依赖不受影响。新位置语法解析与防重复分支自测通过 |
+| 微信推送（S31） | 2026-11-24 | 完成 | 新增 ops/send-push.ps1（Server酱 Turbo：读 ops/push.key → POST https://sctapi.ftqq.com/{key}.send，UTF-8 表单，TLS1.2，失败只写 %TEMP%\interview-tunnels\push.log 不打断隧道，未配置 key 静默跳过）+ ops/push-setup.ps1/.bat（微信扫码 sct.ftqq.com → 粘贴 SendKey → 存 ops\push.key → 发测试消息并回显日志）。start-tunnels 重建后、watchdog 自动恢复后都会推新网址。ops/push.key 已加入 .gitignore（不进仓库）；免费额度 5 条/天。语法解析与无 key 跳过路径自测通过；真实推送待用户粘贴自己的 SendKey |
 | 隧道自愈三件套（S31） | 2026-11-24 | 完成 | 11-23「上午通、下午 API 死」取证结论：后端与容器零重启/零 502，最后一次隧道请求 17:32:55 仍 200，之后 Cloudflare 公网入口静默失效，页面靠缓存渲染，属隧道上游问题。据此实现两层方案：①第一层手动体检 status-check.bat/.ps1（打印 txt 时间/进程数/本机栈与两条网址健康码，给结论，可输 y 直接调 restart-tunnels.bat）；②第二层自动守护 watchdog.ps1 + watchdog-setup.bat（schtasks 每 5 分钟无窗口运行：先验本机栈，不通只记日志不碰隧道；进程 <2 或任一条网址连续 2 次探活失败则归档旧日志、重启双隧道、60s 抓新网址重写桌面 txt；15 分钟冷却；日志 %TEMP%\interview-tunnels\watchdog.log、状态 watchdog-state.json）；③start-tunnels.ps1 旧日志由删除改为归档 web-时间戳.log 保留断线现场。实测：任务注册成功（下次 12:27），调度器实跑日志 12:23:48 web=200 admin=200 进程=2 正常；status-check 输出与两条现有网址一致。编码约定：ps1 用 UTF-8 BOM，bat 用 GBK+CRLF（watchdog-setup 曾因 LF+BOM 被 cmd 切坏，已修） |
 
 ---

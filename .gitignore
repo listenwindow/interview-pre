@@ -57,3 +57,6 @@ desktop.ini
 logs/
 tmp/
 temp/
+
+# ===== 本机密钥（Server酱 SendKey）=====
+ops/push.key

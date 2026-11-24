@@ -10,6 +10,7 @@
 | `status-check.bat` | **网址打不开/怀疑断了时** | 一键体检：本机栈、隧道进程、两条网址的健康码，直接给结论和下一步 |
 | `restart-tunnels.bat` | 体检确认是隧道问题 | 强杀 cloudflared 重起两条隧道，新网址写进 txt |
 | `watchdog-setup.bat` | **一台电脑只需注册一次** | 注册「每 5 分钟自动探活、失联自动重启隧道」的计划任务 |
+| `push-setup.bat` | 想**手机微信收新网址**时（配一次） | 粘贴 Server酱 SendKey，保存到本机并发一条测试推送 |
 
 每个脚本 = `.bat`（双击入口）+ `.ps1`（实际逻辑）。
 编码注意：**ps1 带 UTF-8 BOM；bat 是 GBK + CRLF（cmd 原生编码）**。用编辑器另存时别改编码，否则中文乱码、甚至命令被切坏跑不起来。
@@ -30,6 +31,7 @@
 
 - 起两个**最小化**的 cloudflared 窗口（80 与 8080 各一条），**别关这两个窗口**（关窗=网站下线）
 - 网址每次重启/重跑都会变，**以 txt 最新内容为准**，手机书签要更新
+- 已配置微信推送（见第五节）时，脚本抓完网址会自动推一条到微信，不用回电脑抄
 - 防重复：检测到 cloudflared 已在跑 → 提示并不再新起，直接打开现有 txt
 - 想停隧道：任务管理器结束 cloudflared.exe，或重启电脑
 - 60 秒没抓到网址：看日志 `%TEMP%\interview-tunnels\web.log / admin.log`
@@ -102,10 +104,27 @@
 - 卸载：`schtasks /Delete /TN "InterviewPre-TunnelWatchdog" /F`
 - 重装/覆盖：再双击一次 `watchdog-setup.bat`（/F 覆盖）
 
-限制：网址变了它不会通知你（靠桌面 txt，重写后可以重开记事本看）；只在**登录桌面**后运行；
-如果 Cloudflare 长期不给活路，最终解法是第三层——买便宜域名 + 命名隧道固定网址。
+限制：网址变了它会**自动推微信**（配置了的话）；没配就看桌面 txt（重写后可以重开记事本看）；
+只在**登录桌面**后运行；如果 Cloudflare 长期不给活路，最终解法是第三层——买便宜域名 + 命名隧道固定网址。
 
-## 五、共用备忘（容易忘的都在这）
+## 五、微信推送：网址一变就推到手机（Server酱，免费）
+
+原理：隧道重建后，`start-tunnels` / `watchdog` 调 `send-push.ps1`，把新网址 POST 给 Server酱，Server酱转发到你的微信「服务通知」。
+免费额度 5 条/天，只在网址变化时发，日常够用；未配置时脚本静默跳过，不影响隧道。
+
+配置一次：
+1. 双击 `push-setup.bat`
+2. 手机微信扫 `https://sct.ftqq.com` 的二维码登录（微信里打开也行）
+3. 首页复制 SendKey（`SCT` 开头），粘到脚本里回车
+4. 脚本会给微信发一条测试消息；收到即成功
+
+文件与排查：
+- 密钥：`ops\push.key`（已加入 .gitignore，**不会**进仓库；换了新 key 重跑 push-setup 即可覆盖）
+- 推送日志：`%TEMP%\interview-tunnels\push.log`（每次一行：成功 code / 失败原因）
+- 5 条/天用完会收到「超过当日限额」类报错，第二天自动恢复
+- 不想用：删掉 `ops\push.key` 即停
+
+## 六、共用备忘（容易忘的都在这）
 
 - **两套数据库不互通**：dev 前端 5173/5174 → 开发库（容器 interview_prep_db，本机 5433）；
   隧道网址 / localhost:80 / :8080 → 生产库（容器 interview-pre-db-1）。生产库是 2026-11-20 的开发库快照，此后不同步
@@ -119,4 +138,4 @@
 - 数据备份：`docker exec interview-pre-db-1 pg_dump -U interview interview_prep > 备份.sql`（加 --data-only 则仅数据）
 - 以后想固定网址：买便宜域名托管 Cloudflare 换命名隧道；或恢复服务器方案（docs/DEPLOY_SERVER.md，同份 compose 原样搬）
 
-口诀：**重启双击 start-tunnels 抄新网址；改码双击 update-prod 选端发布；网址打不开先 status-check 体检；watchdog 每 5 分钟自动兜底；隧道不动网址不变，强刷验收几秒中断。**
+口诀：**重启双击 start-tunnels 抄新网址（配好推送就等微信）；改码双击 update-prod 选端发布；网址打不开先 status-check 体检；watchdog 每 5 分钟自动兜底；隧道不动网址不变，强刷验收几秒中断。**
