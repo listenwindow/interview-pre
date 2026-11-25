@@ -8,10 +8,34 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import require_admin
 from app.db.session import get_db
 from app.models.public_bank import PublicCategory, PublicQuestion
+from app.models.review import ReviewRequest
 from app.models.user import User
 from app.services.propagation import on_public_question_deleted, on_public_question_updated
 
 router = APIRouter(prefix="/api/admin", tags=["admin-bank"])
+
+
+class AdminStatsResponse(BaseModel):
+    categories: int
+    questions: int
+    users: int
+    pending_reviews: int
+
+
+@router.get("/stats", response_model=AdminStatsResponse)
+async def get_admin_stats(
+    _admin: Annotated[User, Depends(require_admin)], db: Annotated[AsyncSession, Depends(get_db)]
+) -> AdminStatsResponse:
+    categories = await db.scalar(select(func.count(PublicCategory.id))) or 0
+    questions = await db.scalar(select(func.count(PublicQuestion.id))) or 0
+    users = await db.scalar(select(func.count(User.id))) or 0
+    pending_reviews = await db.scalar(select(func.count(ReviewRequest.id)).where(ReviewRequest.status == "pending")) or 0
+    return AdminStatsResponse(
+        categories=categories,
+        questions=questions,
+        users=users,
+        pending_reviews=pending_reviews,
+    )
 
 
 class CategoryCreate(BaseModel):

@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Identity, Integer, String, Text, UniqueConstraint, func
+from sqlalchemy import Boolean, DateTime, ForeignKey, Identity, Index, Integer, String, Text, UniqueConstraint, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
@@ -8,6 +8,7 @@ from app.db.base import Base
 
 class UserCategory(Base):
     __tablename__ = "user_categories"
+    __table_args__ = (Index("ix_user_categories_owner_sort", "owner_id", "sort_order"),)
 
     id: Mapped[int] = mapped_column(Integer, Identity(), primary_key=True)
     owner_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
@@ -17,6 +18,10 @@ class UserCategory(Base):
 
 class UserQuestion(Base):
     __tablename__ = "user_questions"
+    __table_args__ = (
+        Index("ix_user_questions_owner_cat_sort", "owner_id", "category_id", "sort_order"),
+        Index("ix_user_questions_source_public", "source_public_id"),
+    )
 
     id: Mapped[int] = mapped_column(Integer, Identity(), primary_key=True)
     owner_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
@@ -33,7 +38,10 @@ class UserQuestion(Base):
 
 class StarredQuestion(Base):
     __tablename__ = "starred_questions"
-    __table_args__ = (UniqueConstraint("owner_id", "user_question_id", name="uq_starred_owner_question"),)
+    __table_args__ = (
+        UniqueConstraint("owner_id", "user_question_id", name="uq_starred_owner_question"),
+        Index("ix_starred_questions_owner_sort", "owner_id", "sort_order"),
+    )
 
     id: Mapped[int] = mapped_column(Integer, Identity(), primary_key=True)
     owner_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)

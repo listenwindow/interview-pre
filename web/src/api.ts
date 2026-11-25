@@ -74,24 +74,124 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 
 export type Me = { id: number; username: string; role: 'admin' | 'user'; is_active: boolean };
 export type LoginResult = Me & { access_token: string; token_type: string; expires_at: string };
-export type PublicCategory = { id: number; name: string; sort_order: number };
+export type PublicCategory = { id: number; name: string; sort_order: number; question_count: number };
 export type PublicBrief = { id: number; title: string; sort_order: number };
 export type PublicDetail = PublicBrief & { answer_md: string; category_id: number; category_name: string };
 export type MyCategory = { id: number; name: string; sort_order: number; name_exists: boolean };
-export type MyQuestion = {
+export type MyQuestionBrief = {
   id: number;
   category_id: number;
   title: string;
-  answer_md: string;
   sort_order: number;
   source_public_id: number | null;
   source_version: number | null;
   is_customized: boolean;
   public_version: number | null;
 };
+export type MyQuestion = MyQuestionBrief & { answer_md: string };
 export type Star = { id: number; user_question_id: number; title: string; answer_md: string; category_id: number; category_name: string; sort_order: number; source_public_id: number | null; source_version: number | null };
 export type Review = { id: number; type: 'new_question' | 'edit_question'; target_question_id: number | null; suggested_category_id: number | null; proposed_title: string; proposed_answer_md: string; reason: string; status: 'pending' | 'approved' | 'rejected'; admin_note: string | null; created_at: string; reviewed_at: string | null };
 export type ImportResult = { imported: MyQuestion[]; skipped_public_question_ids: number[]; target_category_id: number };
+export type AiMessage = { id: number; role: 'user' | 'assistant'; content: string; created_at: string };
+
+export async function streamAiChat(
+  userQuestionId: number,
+  message: string,
+  handlers: {
+    onDelta: (delta: string) => void;
+    onError: (message: string) => void;
+    onDone: () => void;
+    signal?: AbortSignal;
+  },
+): Promise<void> {
+  const token = getAuthToken();
+  let response: Response;
+  try {
+    response = await fetch(`${API_BASE}/api/ai/chat`, {
+      method: 'POST',
+      credentials: 'include',
+      signal: handlers.signal,
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: JSON.stringify({ user_question_id: userQuestionId, message }),
+    });
+  } catch (err) {
+    if (handlers.signal?.aborted) {
+      handlers.onDone();
+      return;
+    }
+    handlers.onError(err instanceof Error ? err.message : `无法连接 API（${API_BASE}）。`);
+    return;
+  }
+
+  if (response.status === 401) {
+    clearAuthToken();
+    onUnauthorized?.();
+    handlers.onError('登录已失效，请重新登录。');
+    return;
+  }
+
+  if (!response.ok) {
+    const body = await response.json().catch(() => null);
+    const detail = typeof body?.detail === 'string' ? body.detail : `AI 请求失败（${response.status}）`;
+    handlers.onError(detail);
+    return;
+  }
+
+  if (!response.body) {
+    handlers.onError('浏览器不支持流式响应。');
+    return;
+  }
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder('utf-8');
+  let buffer = '';
+  let finished = false;
+
+  const processLine = (rawLine: string) => {
+    const line = rawLine.trim();
+    if (!line.startsWith('data:')) return;
+    const payload = line.slice(5).trim();
+    if (!payload) return;
+    if (payload === '[DONE]') {
+      finished = true;
+      handlers.onDone();
+      return;
+    }
+    try {
+      const parsed = JSON.parse(payload) as { delta?: string; error?: string };
+      if (parsed.delta) handlers.onDelta(parsed.delta);
+      if (parsed.error) {
+        finished = true;
+        handlers.onError(parsed.error);
+      }
+    } catch { /* 忽略非 JSON 心跳行 */ }
+  };
+
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split(/\r?\n/);
+      buffer = lines.pop() ?? '';
+      for (const line of lines) {
+        processLine(line);
+        if (finished) return;
+      }
+    }
+    if (buffer.trim()) processLine(buffer);
+    if (!finished) handlers.onDone();
+  } catch (err) {
+    if (handlers.signal?.aborted) {
+      if (!finished) handlers.onDone();
+      return;
+    }
+    handlers.onError(err instanceof Error ? err.message : '流式连接中断，请重试。');
+  }
+}
 
 export const api = {
   login: async (username: string, password: string): Promise<Me> => {
@@ -104,6 +204,10 @@ export const api = {
     finally { clearAuthToken(); }
   },
   me: () => request<Me>('/api/auth/me'),
+  changePassword: async (oldPassword: string, newPassword: string) => {
+    await request<void>('/api/auth/change-password', { method: 'POST', body: JSON.stringify({ old_password: oldPassword, new_password: newPassword }) });
+    clearAuthToken();
+  },
 
   publicCategories: () => request<PublicCategory[]>('/api/public/categories'),
   publicQuestions: (categoryId: number) => request<PublicBrief[]>(`/api/public/categories/${categoryId}/questions`),
@@ -113,11 +217,14 @@ export const api = {
   createMyCategory: (name: string) => request<MyCategory>('/api/my/categories', { method: 'POST', body: JSON.stringify({ name }) }),
   renameMyCategory: (id: number, name: string) => request<MyCategory>(`/api/my/categories/${id}`, { method: 'PATCH', body: JSON.stringify({ name }) }),
   deleteMyCategory: (id: number) => request<void>(`/api/my/categories/${id}`, { method: 'DELETE' }),
-  myQuestions: (categoryId?: number) => request<MyQuestion[]>(`/api/my/questions${categoryId == null ? '' : `?category_id=${categoryId}`}`),
+  reorderMyCategories: (ids: number[]) => request<MyCategory[]>('/api/my/categories/reorder', { method: 'PUT', body: JSON.stringify({ ids }) }),
+  myQuestions: (categoryId?: number) => request<MyQuestionBrief[]>(`/api/my/questions${categoryId == null ? '' : `?category_id=${categoryId}`}`),
+  myQuestion: (id: number) => request<MyQuestion>(`/api/my/questions/${id}`),
   createMyQuestion: (body: { category_id: number; title: string; answer_md: string }) => request<MyQuestion>('/api/my/questions', { method: 'POST', body: JSON.stringify(body) }),
   updateMyQuestion: (id: number, body: { category_id: number; title: string; answer_md: string }) => request<MyQuestion>(`/api/my/questions/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
   syncMyQuestion: (id: number) => request<MyQuestion>(`/api/my/questions/${id}/sync`, { method: 'POST' }),
   deleteMyQuestion: (id: number) => request<void>(`/api/my/questions/${id}`, { method: 'DELETE' }),
+  reorderMyQuestions: (categoryId: number, ids: number[]) => request<MyQuestionBrief[]>('/api/my/questions/reorder', { method: 'PUT', body: JSON.stringify({ category_id: categoryId, ids }) }),
   importQuestions: (publicQuestionIds: number[], targetCategoryId?: number | null) => request<ImportResult>('/api/my/questions/import', { method: 'POST', body: JSON.stringify({ public_question_ids: publicQuestionIds, target_category_id: targetCategoryId ?? null }) }),
 
   starred: () => request<Star[]>('/api/starred'),
@@ -127,6 +234,8 @@ export const api = {
 
   createReview: (body: { type: 'new_question' | 'edit_question'; target_question_id?: number | null; suggested_category_id?: number | null; proposed_title: string; proposed_answer_md: string; reason: string }) => request<Review>('/api/review-requests', { method: 'POST', body: JSON.stringify(body) }),
   myReviews: () => request<Review[]>('/api/review-requests/mine'),
+
+  aiMessages: (userQuestionId: number) => request<AiMessage[]>(`/api/ai/conversations/${userQuestionId}/messages`),
 };
 
 export function errorMessage(error: unknown): string {

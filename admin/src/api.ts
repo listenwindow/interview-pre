@@ -73,7 +73,8 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   return body as T;
 }
 
-export type AdminUser = { id: number; username: string; role: 'admin' | 'user'; is_active: boolean };
+export type AdminUser = { id: number; username: string; role: 'admin' | 'user'; is_active: boolean; created_at?: string };
+export type AdminStats = { categories: number; questions: number; users: number; pending_reviews: number };
 export type LoginResult = AdminUser & { access_token: string; token_type: string; expires_at: string };
 export type CreatedUser = AdminUser & { initial_password: string };
 export type Category = { id: number; name: string; sort_order: number };
@@ -99,6 +100,7 @@ export const api = {
     finally { clearAuthToken(); }
   },
   me: () => request<AdminUser>('/api/auth/me'),
+  stats: () => request<AdminStats>('/api/admin/stats'),
   users: () => request<AdminUser[]>('/api/admin/users'),
   createUser: (username: string) => request<CreatedUser>('/api/admin/users', { method: 'POST', body: JSON.stringify({ username }) }),
   resetPassword: (id: number) => request<{ user_id: number; username: string; initial_password: string }>(`/api/admin/users/${id}/reset-password`, { method: 'POST' }),

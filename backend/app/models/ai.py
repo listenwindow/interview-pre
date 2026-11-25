@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Identity, Integer, String, Text, UniqueConstraint, func
+from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Identity, Index, Integer, String, Text, UniqueConstraint, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
@@ -18,7 +18,10 @@ class AiConversation(Base):
 
 class AiMessage(Base):
     __tablename__ = "ai_messages"
-    __table_args__ = (CheckConstraint("role IN ('user', 'assistant')", name="ck_ai_messages_role"),)
+    __table_args__ = (
+        CheckConstraint("role IN ('user', 'assistant')", name="ck_ai_messages_role"),
+        Index("ix_ai_messages_conv_created", "conversation_id", "created_at"),
+    )
 
     id: Mapped[int] = mapped_column(Integer, Identity(), primary_key=True)
     conversation_id: Mapped[int] = mapped_column(ForeignKey("ai_conversations.id", ondelete="CASCADE"), nullable=False)

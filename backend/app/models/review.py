@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Identity, Integer, String, Text, func
+from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Identity, Index, Integer, String, Text, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
@@ -11,6 +11,8 @@ class ReviewRequest(Base):
     __table_args__ = (
         CheckConstraint("type IN ('new_question', 'edit_question')", name="ck_review_requests_type"),
         CheckConstraint("status IN ('pending', 'approved', 'rejected')", name="ck_review_requests_status"),
+        Index("ix_review_requests_status_created", "status", "created_at"),
+        Index("ix_review_requests_user_created", "user_id", "created_at"),
     )
 
     id: Mapped[int] = mapped_column(Integer, Identity(), primary_key=True)

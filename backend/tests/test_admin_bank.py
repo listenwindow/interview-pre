@@ -139,3 +139,30 @@ async def test_public_question_edits_propagate_and_deletes_preserve_copies(bank_
         assert remaining[0].source_public_id is remaining[1].source_public_id is None
         assert remaining[0].source_version is remaining[1].source_version is None
         assert remaining[2].source_public_id is None
+
+
+@pytest.mark.asyncio
+async def test_public_categories_include_question_count_and_admin_stats(bank_context) -> None:
+    client, _, admin_name, user_name = bank_context
+    assert (await client.post("/api/auth/login", json={"username": admin_name, "password": "password"})).status_code == 200
+    before = (await client.get("/api/admin/stats")).json()
+
+    cat_a = (await client.post("/api/admin/categories", json={"name": f"统计分类A_{uuid.uuid4().hex[:6]}"})).json()
+    cat_b = (await client.post("/api/admin/categories", json={"name": f"统计分类B_{uuid.uuid4().hex[:6]}"})).json()
+    await client.post("/api/admin/questions", json={"category_id": cat_a["id"], "title": "题1", "answer_md": "答1"})
+    await client.post("/api/admin/questions", json={"category_id": cat_a["id"], "title": "题2", "answer_md": "答2"})
+
+    after = (await client.get("/api/admin/stats")).json()
+    assert after["categories"] == before["categories"] + 2
+    assert after["questions"] == before["questions"] + 2
+    assert after["users"] == before["users"]
+    assert "pending_reviews" in after
+
+    # 切换普通用户：不能访问 /api/admin/stats，可读取带 question_count 的公共分类
+    client.cookies.clear()
+    assert (await client.post("/api/auth/login", json={"username": user_name, "password": "password"})).status_code == 200
+    assert (await client.get("/api/admin/stats")).status_code == 403
+    pub_cats = (await client.get("/api/public/categories")).json()
+    counts = {item["id"]: item["question_count"] for item in pub_cats}
+    assert counts[cat_a["id"]] == 2
+    assert counts[cat_b["id"]] == 0

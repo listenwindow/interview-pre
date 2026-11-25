@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from difflib import SequenceMatcher
 from typing import Annotated
 
@@ -62,10 +63,36 @@ async def parse_pasted_text(
     return ParsePastedTextResponse(items=items)
 
 
+def _normalize_title(value: str) -> str:
+    return "".join(value.casefold().split())
+
+
 def _title_similarity(left: str, right: str) -> float:
     """忽略大小写和空白后计算相似度，提示可能重复的公共题。"""
-    normalize = lambda value: "".join(value.casefold().split())
-    return SequenceMatcher(None, normalize(left), normalize(right)).ratio()
+    return SequenceMatcher(None, _normalize_title(left), _normalize_title(right)).ratio()
+
+
+def _match_duplicates(drafts: list[ParsedDraft], existing: list[tuple[int, str]]) -> list[PreviewItem]:
+    normalized_existing = [(question_id, title, _normalize_title(title)) for question_id, title in existing]
+    result: list[PreviewItem] = []
+    for draft in drafts:
+        draft_norm = _normalize_title(draft.title)
+        best_match: tuple[float, int, str] | None = None
+        for question_id, title, existing_norm in normalized_existing:
+            score = SequenceMatcher(None, draft_norm, existing_norm).ratio()
+            if best_match is None or score > best_match[0]:
+                best_match = (score, question_id, title)
+        duplicate = best_match if best_match and best_match[0] >= DUPLICATE_TITLE_THRESHOLD else None
+        result.append(PreviewItem(
+            category_name=draft.category_name,
+            title=draft.title,
+            answer_md=draft.answer_md,
+            is_deleted=draft.is_deleted,
+            possible_duplicate_of=duplicate[1] if duplicate else None,
+            duplicate_title=duplicate[2] if duplicate else None,
+            duplicate_score=round(duplicate[0], 3) if duplicate else None,
+        ))
+    return result
 
 
 @router.post("/preview", response_model=PreviewItemsResponse)
@@ -79,24 +106,9 @@ async def preview_items(
         raise HTTPException(422, "没有可预览的题目")
     if len(data.items) > 1000:
         raise HTTPException(422, "单次最多预览 1000 道题")
-    existing = list((await db.scalars(select(PublicQuestion))).all())
-    result: list[PreviewItem] = []
-    for draft in data.items:
-        best_match: tuple[float, PublicQuestion] | None = None
-        for question in existing:
-            score = _title_similarity(draft.title, question.title)
-            if best_match is None or score > best_match[0]:
-                best_match = (score, question)
-        duplicate = best_match if best_match and best_match[0] >= DUPLICATE_TITLE_THRESHOLD else None
-        result.append(PreviewItem(
-            category_name=draft.category_name,
-            title=draft.title,
-            answer_md=draft.answer_md,
-            is_deleted=draft.is_deleted,
-            possible_duplicate_of=duplicate[1].id if duplicate else None,
-            duplicate_title=duplicate[1].title if duplicate else None,
-            duplicate_score=round(duplicate[0], 3) if duplicate else None,
-        ))
+    rows = (await db.execute(select(PublicQuestion.id, PublicQuestion.title))).all()
+    existing = [(question_id, title) for question_id, title in rows]
+    result = await asyncio.to_thread(_match_duplicates, data.items, existing)
     return PreviewItemsResponse(items=result)
 
 

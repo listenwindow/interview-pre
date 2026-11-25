@@ -2,7 +2,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user
@@ -17,6 +17,7 @@ class CategoryResponse(BaseModel):
     id: int
     name: str
     sort_order: int
+    question_count: int = 0
 
 
 class QuestionBrief(BaseModel):
@@ -34,9 +35,19 @@ class QuestionDetail(QuestionBrief):
 @router.get("/categories", response_model=list[CategoryResponse])
 async def list_categories(
     _user: Annotated[User, Depends(get_current_user)], db: Annotated[AsyncSession, Depends(get_db)]
-) -> list[PublicCategory]:
-    rows = await db.scalars(select(PublicCategory).order_by(PublicCategory.sort_order, PublicCategory.id))
-    return list(rows.all())
+) -> list[CategoryResponse]:
+    rows = (
+        await db.execute(
+            select(PublicCategory, func.count(PublicQuestion.id))
+            .outerjoin(PublicQuestion, PublicQuestion.category_id == PublicCategory.id)
+            .group_by(PublicCategory.id)
+            .order_by(PublicCategory.sort_order, PublicCategory.id)
+        )
+    ).all()
+    return [
+        CategoryResponse(id=category.id, name=category.name, sort_order=category.sort_order, question_count=count)
+        for category, count in rows
+    ]
 
 
 @router.get("/categories/{category_id}/questions", response_model=list[QuestionBrief])

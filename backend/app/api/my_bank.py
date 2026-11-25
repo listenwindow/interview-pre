@@ -1,3 +1,4 @@
+from collections import Counter
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -43,11 +44,10 @@ class QuestionUpdate(BaseModel):
     answer_md: str
 
 
-class QuestionResponse(BaseModel):
+class QuestionBrief(BaseModel):
     id: int
     category_id: int
     title: str
-    answer_md: str
     sort_order: int
     source_public_id: int | None
     source_version: int | None
@@ -55,6 +55,10 @@ class QuestionResponse(BaseModel):
     public_version: int | None = None
 
     model_config = ConfigDict(from_attributes=True)
+
+
+class QuestionResponse(QuestionBrief):
+    answer_md: str
 
 
 class ReorderRequest(BaseModel):
@@ -95,14 +99,32 @@ async def _owned_question(db: AsyncSession, user_id: int, question_id: int) -> U
     return question
 
 
-async def _serialize_questions(db: AsyncSession, questions: list[UserQuestion]) -> list[QuestionResponse]:
+async def _fetch_public_versions(db: AsyncSession, questions: list[UserQuestion]) -> dict[int, int]:
     source_ids = {question.source_public_id for question in questions if question.source_public_id is not None}
-    public_versions: dict[int, int] = {}
-    if source_ids:
-        rows = await db.execute(select(PublicQuestion.id, PublicQuestion.version).where(PublicQuestion.id.in_(source_ids)))
-        public_versions = {public_id: version for public_id, version in rows.all()}
+    if not source_ids:
+        return {}
+    rows = await db.execute(select(PublicQuestion.id, PublicQuestion.version).where(PublicQuestion.id.in_(source_ids)))
+    return {public_id: version for public_id, version in rows.all()}
+
+
+async def _serialize_questions(db: AsyncSession, questions: list[UserQuestion]) -> list[QuestionResponse]:
+    public_versions = await _fetch_public_versions(db, questions)
     return [
         QuestionResponse.model_validate(question).model_copy(
+            update={
+                "public_version": public_versions.get(question.source_public_id)
+                if question.source_public_id is not None
+                else None
+            }
+        )
+        for question in questions
+    ]
+
+
+async def _serialize_question_briefs(db: AsyncSession, questions: list[UserQuestion]) -> list[QuestionBrief]:
+    public_versions = await _fetch_public_versions(db, questions)
+    return [
+        QuestionBrief.model_validate(question).model_copy(
             update={
                 "public_version": public_versions.get(question.source_public_id)
                 if question.source_public_id is not None
@@ -118,13 +140,11 @@ async def list_categories(
     user: Annotated[User, Depends(get_current_user)], db: Annotated[AsyncSession, Depends(get_db)]
 ) -> list[CategoryResponse]:
     categories = list((await db.scalars(select(UserCategory).where(UserCategory.owner_id == user.id).order_by(UserCategory.sort_order, UserCategory.id))).all())
-    results: list[CategoryResponse] = []
-    for category in categories:
-        same_name_count = await db.scalar(
-            select(func.count(UserCategory.id)).where(UserCategory.owner_id == user.id, UserCategory.name == category.name)
-        )
-        results.append(CategoryResponse.model_validate(category).model_copy(update={"name_exists": (same_name_count or 0) > 1}))
-    return results
+    name_counts = Counter(category.name for category in categories)
+    return [
+        CategoryResponse.model_validate(category).model_copy(update={"name_exists": name_counts[category.name] > 1})
+        for category in categories
+    ]
 
 
 @router.post("/categories", response_model=CategoryResponse, status_code=status.HTTP_201_CREATED)
@@ -170,16 +190,24 @@ async def delete_category(
     await db.commit()
 
 
-@router.get("/questions", response_model=list[QuestionResponse])
+@router.get("/questions", response_model=list[QuestionBrief])
 async def list_questions(
     user: Annotated[User, Depends(get_current_user)], db: Annotated[AsyncSession, Depends(get_db)], category_id: int | None = None
-) -> list[QuestionResponse]:
+) -> list[QuestionBrief]:
     query = select(UserQuestion).where(UserQuestion.owner_id == user.id).order_by(UserQuestion.sort_order, UserQuestion.id)
     if category_id is not None:
         await _owned_category(db, user.id, category_id)
         query = query.where(UserQuestion.category_id == category_id)
     questions = list((await db.scalars(query)).all())
-    return await _serialize_questions(db, questions)
+    return await _serialize_question_briefs(db, questions)
+
+
+@router.get("/questions/{question_id}", response_model=QuestionResponse)
+async def get_question(
+    question_id: int, user: Annotated[User, Depends(get_current_user)], db: Annotated[AsyncSession, Depends(get_db)]
+) -> QuestionResponse:
+    question = await _owned_question(db, user.id, question_id)
+    return (await _serialize_questions(db, [question]))[0]
 
 
 @router.post("/questions", response_model=QuestionResponse, status_code=status.HTTP_201_CREATED)
@@ -257,10 +285,10 @@ async def reorder_categories(
     return await list_categories(user, db)
 
 
-@router.put("/questions/reorder", response_model=list[QuestionResponse])
+@router.put("/questions/reorder", response_model=list[QuestionBrief])
 async def reorder_questions(
     data: QuestionReorderRequest, user: Annotated[User, Depends(get_current_user)], db: Annotated[AsyncSession, Depends(get_db)]
-) -> list[UserQuestion]:
+) -> list[QuestionBrief]:
     category_id = data.category_id
     await _owned_category(db, user.id, category_id)
     if len(data.ids) != len(set(data.ids)):
@@ -271,7 +299,7 @@ async def reorder_questions(
     await db.execute(update(UserQuestion), [{"id": item_id, "sort_order": index} for index, item_id in enumerate(data.ids)])
     await db.commit()
     questions = list((await db.scalars(select(UserQuestion).where(UserQuestion.owner_id == user.id, UserQuestion.category_id == category_id).order_by(UserQuestion.sort_order, UserQuestion.id))).all())
-    return await _serialize_questions(db, questions)
+    return await _serialize_question_briefs(db, questions)
 
 
 @router.post("/questions/import", response_model=ImportQuestionsResponse)

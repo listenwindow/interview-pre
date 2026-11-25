@@ -188,12 +188,15 @@ async def test_import_public_questions_deep_copy_skip_and_propagation(my_context
     client.cookies.clear()
     await login(client, user_a)
     copies = (await client.get(f"/api/my/questions?category_id={target_id}")).json()
-    assert copies[0]["title"] == "公共题一改" and copies[0]["answer_md"] == "新答案" and copies[0]["source_version"] == 2
+    assert "answer_md" not in copies[0]
+    assert copies[0]["title"] == "公共题一改" and copies[0]["source_version"] == 2
+    detail = await client.get(f"/api/my/questions/{copies[0]['id']}")
+    assert detail.status_code == 200 and detail.json()["answer_md"] == "新答案"
 
 
 @pytest.mark.asyncio
 async def test_customized_copy_is_not_overwritten_and_can_sync_manually(my_context) -> None:
-    client, _, admin_name, user_a, _ = my_context
+    client, _, admin_name, user_a, user_b = my_context
     await login(client, admin_name)
     public_category = (await client.post("/api/admin/categories", json={"name": f"保护分类_{uuid.uuid4().hex[:8]}"})).json()
     p1 = (await client.post("/api/admin/questions", json={"category_id": public_category["id"], "title": "公共原题", "answer_md": "公共原答案"})).json()
@@ -226,12 +229,21 @@ async def test_customized_copy_is_not_overwritten_and_can_sync_manually(my_conte
     client.cookies.clear()
     await login(client, user_a)
     listed = (await client.get(f"/api/my/questions?category_id={category_id}")).json()
+    assert "answer_md" not in listed[0]
     assert listed[0]["title"] == "我的笔记标题"
-    assert listed[0]["answer_md"] == "我的个人笔记答案"
     assert listed[0]["is_customized"] is True
     assert listed[0]["source_version"] == 1
     assert listed[0]["public_version"] == 2
+    detail = (await client.get(f"/api/my/questions/{copy_id}")).json()
+    assert detail["answer_md"] == "我的个人笔记答案"
 
+    # 校验跨用户单题详情隔离
+    client.cookies.clear()
+    await login(client, user_b)
+    assert (await client.get(f"/api/my/questions/{copy_id}")).status_code == 404
+
+    client.cookies.clear()
+    await login(client, user_a)
     # 用户确认手动同步后，内容恢复为最新公共版本，is_customized 重置为 False
     synced = await client.post(f"/api/my/questions/{copy_id}/sync")
     assert synced.status_code == 200

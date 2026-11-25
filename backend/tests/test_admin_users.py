@@ -60,7 +60,8 @@ async def test_admin_can_create_list_reset_and_disable_user(admin_client) -> Non
 
     users = await client.get("/api/admin/users")
     assert users.status_code == 200
-    assert any(user["username"] == "managed-user" for user in users.json())
+    matched = next(user for user in users.json() if user["username"] == "managed-user")
+    assert matched["created_at"]
 
     reset = await client.post(f"/api/admin/users/{data['id']}/reset-password")
     assert reset.status_code == 200
