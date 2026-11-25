@@ -7,8 +7,8 @@
 | 目录 | 说明 | 技术栈 |
 |---|---|---|
 | [backend/](backend/) | API 服务（含 AI 代理、导入解析） | Python 3.12 + FastAPI + SQLAlchemy 2.0 (async) + Alembic |
-| [web/](web/) | 用户端 SPA（移动优先） | Vite + React 18 + TypeScript + Tailwind CSS |
-| [admin/](admin/) | 管理端 SPA（PC） | Vite + React 18 + TypeScript + Ant Design |
+| [web/](web/) | 用户端 SPA（移动优先） | Vite + React 18 + TypeScript + 纯 CSS + Lucide + React Markdown |
+| [admin/](admin/) | 管理端 SPA（PC） | Vite + React 18 + TypeScript + 纯 CSS + Lucide + React Markdown |
 | [docs/](docs/) | 文档（实施计划归档于此） | — |
 
 完整的分步实施计划见 [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md)（根目录同名文件为执行副本）。

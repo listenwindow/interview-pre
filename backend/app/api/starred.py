@@ -31,6 +31,7 @@ class StarResponse(BaseModel):
     sort_order: int
     source_public_id: int | None
     source_version: int | None
+    mastery_status: str = "unfamiliar"
 
 
 async def _list_stars(db: AsyncSession, user_id: int) -> list[StarResponse]:
@@ -54,6 +55,7 @@ async def _list_stars(db: AsyncSession, user_id: int) -> list[StarResponse]:
             sort_order=star.sort_order,
             source_public_id=question.source_public_id,
             source_version=question.source_version,
+            mastery_status=question.mastery_status,
         )
         for star, question, category_name in rows
     ]

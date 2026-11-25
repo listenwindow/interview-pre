@@ -53,12 +53,17 @@ class QuestionBrief(BaseModel):
     source_version: int | None
     is_customized: bool = False
     public_version: int | None = None
+    mastery_status: str = "unfamiliar"
 
     model_config = ConfigDict(from_attributes=True)
 
 
 class QuestionResponse(QuestionBrief):
     answer_md: str
+
+
+class MasteryUpdate(BaseModel):
+    mastery_status: str = Field(pattern="^(unfamiliar|fuzzy|mastered)$")
 
 
 class ReorderRequest(BaseModel):
@@ -192,12 +197,22 @@ async def delete_category(
 
 @router.get("/questions", response_model=list[QuestionBrief])
 async def list_questions(
-    user: Annotated[User, Depends(get_current_user)], db: Annotated[AsyncSession, Depends(get_db)], category_id: int | None = None
+    user: Annotated[User, Depends(get_current_user)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+    category_id: int | None = None,
+    mastery_status: str | None = None,
 ) -> list[QuestionBrief]:
     query = select(UserQuestion).where(UserQuestion.owner_id == user.id).order_by(UserQuestion.sort_order, UserQuestion.id)
     if category_id is not None:
         await _owned_category(db, user.id, category_id)
         query = query.where(UserQuestion.category_id == category_id)
+    if mastery_status is not None:
+        if mastery_status == "unmastered":
+            query = query.where(UserQuestion.mastery_status != "mastered")
+        elif mastery_status in {"unfamiliar", "fuzzy", "mastered"}:
+            query = query.where(UserQuestion.mastery_status == mastery_status)
+        else:
+            raise HTTPException(422, "mastery_status 仅支持 unfamiliar、fuzzy、mastered 或 unmastered")
     questions = list((await db.scalars(query)).all())
     return await _serialize_question_briefs(db, questions)
 
@@ -208,6 +223,20 @@ async def get_question(
 ) -> QuestionResponse:
     question = await _owned_question(db, user.id, question_id)
     return (await _serialize_questions(db, [question]))[0]
+
+
+@router.patch("/questions/{question_id}/mastery", response_model=QuestionBrief)
+async def update_question_mastery(
+    question_id: int,
+    data: MasteryUpdate,
+    user: Annotated[User, Depends(get_current_user)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> QuestionBrief:
+    question = await _owned_question(db, user.id, question_id)
+    question.mastery_status = data.mastery_status
+    await db.commit()
+    await db.refresh(question)
+    return (await _serialize_question_briefs(db, [question]))[0]
 
 
 @router.post("/questions", response_model=QuestionResponse, status_code=status.HTTP_201_CREATED)

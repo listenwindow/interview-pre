@@ -1,124 +1,271 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import { Link, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { Link, Route, Routes, useLocation } from 'react-router-dom';
 import {
-  Activity, ArrowDown, ArrowDownUp, ArrowLeft, ArrowRight, ArrowUpDown, BookOpen, Check, ChevronDown,
-  ChevronLeft, ChevronRight, CircleAlert as CircleAlertIcon, ClipboardList, Database, FileText, FolderOpen,
-  KeyRound, LayoutDashboard, LoaderCircle, LogOut, Menu, MoreHorizontal, Plus, RefreshCw,
-  Search, Settings, ShieldCheck, Sparkles, Trash2, UserCog, Users, X,
+  BookOpen,
+  ChevronRight,
+  ClipboardList,
+  Database,
+  FileText,
+  LayoutDashboard,
+  LoaderCircle,
+  LogOut,
+  Menu,
+  MoreHorizontal,
+  Users,
+  X,
 } from 'lucide-react';
-import { api, errorMessage, setUnauthorizedHandler, type AdminUser, type Category, type Draft, type PublicQuestionDetail, type Question, type ReviewRequest } from './api';
+import { api, errorMessage, setUnauthorizedHandler, type AdminUser } from './api';
+import { AccessDenied } from './components/Common';
+import { BankPage } from './pages/BankPage';
+import { DashboardPage } from './pages/DashboardPage';
+import { ImportsPage } from './pages/ImportsPage';
+import { LoginPage } from './pages/LoginPage';
+import { ReviewsPage } from './pages/ReviewsPage';
+import { UsersPage } from './pages/UsersPage';
 
 type Section = 'overview' | 'bank' | 'imports' | 'reviews' | 'users';
-type EditableDraft = Draft & { _uid: string };
-const makeDraftUid = () => (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function' ? crypto.randomUUID() : `draft-${Date.now()}-${Math.random().toString(36).slice(2)}`);
 
 export default function App() {
   const [user, setUser] = useState<AdminUser | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [authError, setAuthError] = useState('');
   const location = useLocation();
+
   useEffect(() => {
     setUnauthorizedHandler(() => setUser(null));
-    api.me().then(me => setUser(me)).catch(error => { if ((error as { status?: number }).status !== 401) setAuthError(errorMessage(error)); }).finally(() => setAuthReady(true));
+    api
+      .me()
+      .then((me) => setUser(me))
+      .catch((error) => {
+        if ((error as { status?: number }).status !== 401) setAuthError(errorMessage(error));
+      })
+      .finally(() => setAuthReady(true));
   }, []);
-  if (!authReady) return <div className="boot-screen"><LoaderCircle className="spin" size={25} /><span>正在检查管理员登录状态…</span></div>;
-  if (!user) return <Routes><Route path="*" element={<LoginPage onLogin={setUser} initialError={authError} />} /></Routes>;
-  if (user.role !== 'admin') return <AccessDenied onLogout={async () => { await api.logout().catch(() => undefined); setUser(null); }} />;
-  return <AdminShell user={user} onLogout={async () => { await api.logout().catch(() => undefined); setUser(null); }} location={location.pathname} />;
+
+  if (!authReady) {
+    return (
+      <div className="boot-screen">
+        <LoaderCircle className="spin" size={25} />
+        <span>正在检查管理员登录状态…</span>
+      </div>
+    );
+  }
+  if (!user) {
+    return (
+      <Routes>
+        <Route path="*" element={<LoginPage onLogin={setUser} initialError={authError} />} />
+      </Routes>
+    );
+  }
+  if (user.role !== 'admin') {
+    return (
+      <AccessDenied
+        onLogout={async () => {
+          await api.logout().catch(() => undefined);
+          setUser(null);
+        }}
+      />
+    );
+  }
+  return (
+    <AdminShell
+      user={user}
+      onLogout={async () => {
+        await api.logout().catch(() => undefined);
+        setUser(null);
+      }}
+      location={location.pathname}
+    />
+  );
 }
 
-function LoginPage({ onLogin, initialError }: { onLogin: (user: AdminUser) => void; initialError: string }) {
-  const [username, setUsername] = useState(''); const [password, setPassword] = useState(''); const [busy, setBusy] = useState(false); const [error, setError] = useState('');
-  const navigate = useNavigate();
-  const submit = async (event: FormEvent) => { event.preventDefault(); setBusy(true); setError(''); try { const logged = await api.login(username, password); if (logged.role !== 'admin') { await api.logout().catch(() => undefined); throw new Error('此账号没有管理后台权限。'); } onLogin(logged); navigate('/'); } catch (err) { setError(errorMessage(err)); } finally { setBusy(false); } };
-  return <div className="login-screen"><div className="login-decoration decor-a" /><div className="login-decoration decor-b" /><section className="login-card"><div className="login-logo"><span className="logo-shield"><ShieldCheck size={20} /></span><div><strong>INTERVIEW PREP</strong><small>ADMINISTRATION</small></div></div><div className="login-heading"><div className="login-eyebrow">WORKSPACE ACCESS</div><h1>欢迎回来<span>。</span></h1><p>登录管理后台，继续维护你的面试题库。</p></div><form onSubmit={submit} className="login-form"><label>管理员用户名<div className="login-input"><Users size={17} /><input autoComplete="username" value={username} onChange={event => setUsername(event.target.value)} placeholder="输入管理员用户名" required /></div></label><label>密码<div className="login-input"><KeyRound size={17} /><input type="password" autoComplete="current-password" value={password} onChange={event => setPassword(event.target.value)} placeholder="输入密码" required /></div></label>{(error || initialError) && <div className="error-banner"><CircleAlertIcon size={16} />{error || initialError}</div>}<button className="login-submit" disabled={busy}>{busy ? <><LoaderCircle className="spin" size={17} /> 正在登录</> : <>登录管理后台 <ArrowRight size={17} /></>}</button></form><div className="login-foot"><ShieldCheck size={15} /><span>仅管理员账号可访问 · 会话使用安全 Cookie</span></div></section><div className="login-copyright">INTERVIEW PREP · 管理工作区</div></div>;
-}
-
-function AccessDenied({ onLogout }: { onLogout: () => void }) { return <div className="denied"><ShieldCheck size={36} /><h1>此账号不是管理员</h1><p>普通用户不能访问管理后台。</p><button className="button secondary" onClick={onLogout}><LogOut size={15} /> 退出登录</button></div>; }
-
-function AdminShell({ user, onLogout, location }: { user: AdminUser; onLogout: () => void; location: string }) {
+function AdminShell({
+  user,
+  onLogout,
+  location,
+}: {
+  user: AdminUser;
+  onLogout: () => void;
+  location: string;
+}) {
   const [mobileOpen, setMobileOpen] = useState(false);
-  const section: Section = location.startsWith('/bank') ? 'bank' : location.startsWith('/imports') ? 'imports' : location.startsWith('/reviews') ? 'reviews' : location.startsWith('/users') ? 'users' : 'overview';
-  const titles: Record<Section, [string, string]> = { overview: ['工作台', '概览与快捷入口'], bank: ['公共题库', '分类与题目管理'], imports: ['批量导入', '粘贴解析 · 预览 · 确认入库'], reviews: ['审核中心', '用户投稿 · 通过 · 驳回'], users: ['用户管理', '账号与访问状态'] };
-  return <div className="admin-app"><aside className={`admin-sidebar ${mobileOpen ? 'mobile-open' : ''}`}><Link to="/" className="admin-brand"><span className="brand-icon"><BookOpen size={19} /></span><span><b>interview prep</b><small>ADMIN CONSOLE</small></span><button className="sidebar-close" onClick={event => { event.preventDefault(); setMobileOpen(false); }}><X size={17} /></button></Link><div className="sidebar-caption">管理工作区 <MoreHorizontal size={16} /></div><nav className="admin-nav"><NavItem to="/" active={section === 'overview'} icon={<LayoutDashboard size={18} />} label="工作台" /><NavItem to="/bank" active={section === 'bank'} icon={<Database size={18} />} label="公共题库" /><NavItem to="/imports" active={section === 'imports'} icon={<FileText size={18} />} label="批量导入" /><NavItem to="/reviews" active={section === 'reviews'} icon={<ClipboardList size={18} />} label="审核中心" /><NavItem to="/users" active={section === 'users'} icon={<Users size={18} />} label="用户管理" /></nav><div className="sidebar-spacer" /><div className="sidebar-health"><span className="health-indicator" /><div><b>API 服务</b><small>Cookie 身份验证</small></div><span className="health-tag">已连接</span></div><div className="sidebar-profile"><div className="profile-avatar">{user.username.slice(0, 1).toUpperCase()}</div><div className="profile-text"><b>{user.username}</b><small>系统管理员</small></div><button title="退出登录" onClick={onLogout}><LogOut size={16} /></button></div></aside><div className="admin-main"><header className="admin-topbar"><button className="mobile-menu" onClick={() => setMobileOpen(!mobileOpen)}><Menu size={20} /></button><div className="topbar-breadcrumb">管理后台 <ChevronRight size={14} /> <b>{titles[section][0]}</b></div><div className="topbar-right"><span className="today-label">Interview Prep / Admin</span><span className="topbar-separator" /><span className="topbar-avatar">{user.username.slice(0, 1).toUpperCase()}</span></div></header><main className="admin-content"><Routes><Route path="/" element={<Dashboard user={user} />} /><Route path="/bank/*" element={<BankPage />} /><Route path="/imports" element={<ImportsPage />} /><Route path="/reviews" element={<ReviewsPage />} /><Route path="/users" element={<UsersPage currentUser={user} />} /><Route path="*" element={<Dashboard user={user} />} /></Routes></main><footer className="admin-footer"><span>INTERVIEW PREP ADMIN</span><span>管理员工作区 · 数据直接来自 API</span></footer></div>{mobileOpen && <button className="mobile-backdrop" aria-label="关闭导航" onClick={() => setMobileOpen(false)} />}</div>;
-}
-function NavItem({ to, active, icon, label }: { to: string; active: boolean; icon: React.ReactNode; label: string }) { return <Link to={to} className={`admin-nav-item ${active ? 'active' : ''}`}>{icon}<span>{label}</span>{active && <i />}</Link>; }
+  const [pendingReviews, setPendingReviews] = useState(0);
 
-function Dashboard({ user }: { user: AdminUser }) {
-  const [counts, setCounts] = useState({ categories: 0, questions: 0, users: 0, pending_reviews: 0 }); const [loading, setLoading] = useState(true); const [error, setError] = useState('');
-  useEffect(() => { let live = true; api.stats().then(stats => { if (live) setCounts(stats); }).catch(err => { if (live) setError(errorMessage(err)); }).finally(() => { if (live) setLoading(false); }); return () => { live = false; }; }, []);
-  return <div className="page"><PageHeading eyebrow="OVERVIEW" title="工作台" subtitle={`早上好，${user.username}。这里是今天的题库概览。`} /><ErrorBanner message={error} /><div className="metric-grid"><Metric icon={<Database size={19} />} label="公共分类" value={loading ? '—' : counts.categories} tone="blue" /><Metric icon={<BookOpen size={19} />} label="公共题目" value={loading ? '—' : counts.questions} tone="green" /><Metric icon={<Users size={19} />} label="注册用户" value={loading ? '—' : counts.users} tone="violet" /><Metric icon={<ClipboardList size={19} />} label="待审核投稿" value={loading ? '—' : counts.pending_reviews} tone="orange" /></div><div className="dashboard-grid"><section className="panel welcome-panel"><div className="welcome-art"><div className="welcome-orbit orbit-a" /><div className="welcome-orbit orbit-b" /><div className="welcome-icon"><BookOpen size={29} /></div><span className="welcome-star star-a">✦</span><span className="welcome-star star-b">✳</span></div><div className="welcome-copy"><div className="eyebrow-small">YOUR ADMIN WORKSPACE</div><h2>好内容，值得认真整理。</h2><p>从题库分类与用户账号开始，逐步把经验沉淀成体系。</p><Link to="/bank" className="button primary">管理题库 <ArrowRight size={15} /></Link></div></section><section className="panel quick-panel"><PanelTitle title="快捷操作" subtitle="常用管理入口" /><Link className="quick-row" to="/bank"><span className="quick-icon qi-blue"><Database size={17} /></span><span><b>整理公共题库</b><small>新建分类、添加题目</small></span><ChevronRight size={16} /></Link><Link className="quick-row" to="/imports"><span className="quick-icon qi-amber"><FileText size={17} /></span><span><b>粘贴导入题目</b><small>模型解析、预览后确认</small></span><ChevronRight size={16} /></Link><Link className="quick-row" to="/reviews"><span className="quick-icon qi-blue"><ClipboardList size={17} /></span><span><b>处理用户投稿</b><small>{loading ? '查看待审核记录' : `当前 ${counts.pending_reviews} 条待审核`}</small></span><ChevronRight size={16} /></Link><Link className="quick-row" to="/users"><span className="quick-icon qi-violet"><UserCog size={17} /></span><span><b>管理用户账号</b><small>创建、重置密码、停用</small></span><ChevronRight size={16} /></Link></section></div><section className="panel dashboard-note"><span className="note-icon"><ShieldCheck size={17} /></span><div><b>接口连接提示</b><p>页面通过 Cookie 与持久化 Token 凭证调用后端 API。若看到连接错误，请先启动 FastAPI；浏览器跨域调用还需要后端 CORS 白名单允许当前管理端来源。</p></div></section></div>;
-}
-function PageHeading({ eyebrow, title, subtitle, action }: { eyebrow: string; title: string; subtitle: string; action?: React.ReactNode }) { return <div className="page-heading"><div><div className="page-eyebrow">{eyebrow}</div><h1>{title}</h1><p>{subtitle}</p></div>{action && <div>{action}</div>}</div>; }
-function Metric({ icon, label, value, tone }: { icon: React.ReactNode; label: string; value: React.ReactNode; tone: string }) { return <div className="metric-card"><span className={`metric-icon ${tone}`}>{icon}</span><div><small>{label}</small><strong>{value}</strong></div><span className="metric-dots">•••</span></div>; }
-function PanelTitle({ title, subtitle, action }: { title: string; subtitle?: string; action?: React.ReactNode }) { return <div className="panel-title"><div><h3>{title}</h3>{subtitle && <p>{subtitle}</p>}</div>{action}</div>; }
-function ErrorBanner({ message }: { message: string }) { return message ? <div className="error-banner"><CircleAlertIcon size={16} /> {message}</div> : null; }
-function Notice({ message, kind = 'success', onClose }: { message: string; kind?: 'success' | 'error'; onClose: () => void }) { if (!message) return null; return <div className={`notice ${kind}`}><span>{kind === 'success' ? <Check size={16} /> : <CircleAlertIcon size={16} />}</span>{message}<button onClick={onClose}><X size={15} /></button></div>; }
+  const refreshBadge = useCallback(() => {
+    api
+      .stats()
+      .then((s) => setPendingReviews(s.pending_reviews))
+      .catch(() => undefined);
+  }, []);
 
-function BankPage() {
-  const [categories, setCategories] = useState<Category[]>([]); const [questions, setQuestions] = useState<Question[]>([]); const [selected, setSelected] = useState<number | null>(null); const [loading, setLoading] = useState(true); const [busy, setBusy] = useState(false); const [error, setError] = useState(''); const [notice, setNotice] = useState(''); const [categoryModal, setCategoryModal] = useState<{ mode: 'create' | 'edit'; item?: Category } | null>(null); const [questionModal, setQuestionModal] = useState<{ mode: 'create' | 'edit'; item?: Question } | null>(null); const [categoryName, setCategoryName] = useState(''); const [questionForm, setQuestionForm] = useState({ title: '', answer_md: '' }); const [search, setSearch] = useState('');
-  const load = async (categoryId = selected) => { setLoading(true); setError(''); try { const cats = await api.categories(); setCategories(cats); const useId = categoryId != null && cats.some(cat => cat.id === categoryId) ? categoryId : (cats[0]?.id ?? null); setSelected(useId); setQuestions(useId == null ? [] : await api.questions(useId)); } catch (err) { setError(errorMessage(err)); } finally { setLoading(false); } };
-  useEffect(() => { void load(null); }, []);
-  const isFiltering = search.trim().length > 0;
-  const visible = questions.filter(item => item.title.toLowerCase().includes(search.trim().toLowerCase()));
-  const openCategory = (mode: 'create' | 'edit', item?: Category) => { setCategoryName(item?.name ?? ''); setCategoryModal({ mode, item }); };
-  const saveCategory = async (event: FormEvent) => { event.preventDefault(); if (!categoryName.trim()) return; setBusy(true); setError(''); try { if (categoryModal?.mode === 'create') { const created = await api.createCategory(categoryName.trim()); await load(created.id); setNotice('分类已创建'); } else if (categoryModal?.item) { await api.updateCategory(categoryModal.item.id, categoryName.trim()); await load(categoryModal.item.id); setNotice('分类名称已更新'); } setCategoryModal(null); } catch (err) { setError(errorMessage(err)); } finally { setBusy(false); } };
-  const removeCategory = async (item: Category) => { if (!window.confirm(`确定删除分类“${item.name}”？空分类才可以删除。`)) return; setBusy(true); setError(''); try { await api.deleteCategory(item.id); await load(null); setNotice('分类已删除'); } catch (err) { setError(errorMessage(err)); } finally { setBusy(false); } };
-  const moveCategory = async (index: number, delta: number) => { const next = [...categories]; const target = index + delta; if (target < 0 || target >= next.length) return; [next[index], next[target]] = [next[target], next[index]]; setBusy(true); try { await api.reorderCategories(next.map(x => x.id)); await load(selected); } catch (err) { setError(errorMessage(err)); } finally { setBusy(false); } };
-  const openQuestion = (mode: 'create' | 'edit', item?: Question) => { setQuestionForm({ title: item?.title ?? '', answer_md: item?.answer_md ?? '' }); setQuestionModal({ mode, item }); };
-  const saveQuestion = async (event: FormEvent) => { event.preventDefault(); if (selected == null) return; setBusy(true); setError(''); try { const payload = { category_id: selected, title: questionForm.title.trim(), answer_md: questionForm.answer_md.trim() }; if (questionModal?.mode === 'create') await api.createQuestion(payload); else if (questionModal?.item) await api.updateQuestion(questionModal.item.id, payload); await load(selected); setQuestionModal(null); setNotice(questionModal?.mode === 'create' ? '题目已创建' : '题目已更新'); } catch (err) { setError(errorMessage(err)); } finally { setBusy(false); } };
-  const removeQuestion = async (item: Question) => { if (!window.confirm(`确定删除题目“${item.title}”？`)) return; setBusy(true); setError(''); try { await api.deleteQuestion(item.id); await load(selected); setNotice('题目已删除'); } catch (err) { setError(errorMessage(err)); } finally { setBusy(false); } };
-  const moveQuestion = async (questionId: number, delta: number) => { if (isFiltering || selected == null) return; const index = questions.findIndex(q => q.id === questionId); const target = index + delta; if (index < 0 || target < 0 || target >= questions.length) return; const next = [...questions]; [next[index], next[target]] = [next[target], next[index]]; setBusy(true); try { await api.reorderQuestions(selected, next.map(x => x.id)); await load(selected); } catch (err) { setError(errorMessage(err)); } finally { setBusy(false); } };
-  return <div className="page"><PageHeading eyebrow="PUBLIC KNOWLEDGE BASE" title="公共题库" subtitle="维护公共分类与题目内容，变更会同步到关联的个人副本。" action={<button className="button primary" onClick={() => openCategory('create')}><Plus size={16} /> 新建分类</button>} /><ErrorBanner message={error} /><Notice message={notice} onClose={() => setNotice('')} /><div className="bank-layout"><section className="panel category-panel"><PanelTitle title="题库分类" subtitle={`${categories.length} 个分类`} action={<button className="icon-only" title="刷新" onClick={() => load(null)}><RefreshCw size={15} /></button>} />{loading ? <Loading label="正在读取分类…" /> : categories.length === 0 ? <Empty label="还没有分类" detail="先创建一个公共分类。" /> : <div className="category-list">{categories.map((item, index) => <div key={item.id} className={`category-admin-row ${selected === item.id ? 'selected' : ''}`}><button className="category-select" onClick={() => { setSelected(item.id); void load(item.id); }}><span className="category-row-icon"><FolderOpen size={17} /></span><span className="category-row-name">{item.name}</span><span className="row-count">{selected === item.id ? questions.length : '·'}</span></button><div className="row-actions"><button title="上移" disabled={!index || busy} onClick={() => moveCategory(index, -1)}><ArrowUpDown size={13} /></button><button title="下移" disabled={index === categories.length - 1 || busy} onClick={() => moveCategory(index, 1)}><ArrowDown size={13} /></button><button title="重命名" onClick={() => openCategory('edit', item)}><Settings size={14} /></button><button className="danger-action" title="删除空分类" onClick={() => removeCategory(item)}><Trash2 size={14} /></button></div></div>)}</div>}<div className="category-panel-foot"><span><span className="mini-online" /> 排序变化即时保存</span><span>拖动需求后续可接入</span></div></section><section className="panel questions-panel"><PanelTitle title={selected == null ? '分类题目' : categories.find(item => item.id === selected)?.name ?? '分类题目'} subtitle={selected == null ? '先选择或新建一个分类' : `${questions.length} 道题目`} action={<div className="question-heading-actions"><label className="table-search"><Search size={14} /><input value={search} onChange={event => setSearch(event.target.value)} placeholder="搜索标题" /></label><button className="button secondary small" disabled={selected == null} onClick={() => openQuestion('create')}><Plus size={15} /> 添加题目</button></div>} />{loading ? <Loading label="正在读取题目…" /> : selected == null ? <Empty label="请选择一个分类" detail="选择左侧分类查看题目，或先创建分类。" /> : visible.length === 0 ? <Empty label={search ? '没有匹配题目' : '这个分类还没有题目'} detail={search ? '试试其他关键词。' : '添加第一道面试题开始整理。'} /> : <div className="question-table-wrap"><table className="data-table"><thead><tr><th>题目标题</th><th>版本</th><th>排序</th><th className="align-right">操作</th></tr></thead><tbody>{visible.map((item, index) => <tr key={item.id}><td><button className="table-title" onClick={() => openQuestion('edit', item)}>{item.title}</button><small className="table-answer-preview">{item.answer_md.slice(0, 76)}{item.answer_md.length > 76 ? '…' : ''}</small></td><td><span className="version-pill">v{item.version}</span></td><td><span className="sort-number">{item.sort_order + 1}</span></td><td><div className="table-actions"><button title={isFiltering ? '清空搜索后可调整排序' : '上移'} disabled={isFiltering || !index || busy} onClick={() => moveQuestion(item.id, -1)}><ArrowUpDown size={14} /></button><button title={isFiltering ? '清空搜索后可调整排序' : '下移'} disabled={isFiltering || index === questions.length - 1 || busy} onClick={() => moveQuestion(item.id, 1)}><ArrowDown size={14} /></button><button title="编辑" onClick={() => openQuestion('edit', item)}><Settings size={15} /></button><button className="danger-action" title="删除" onClick={() => removeQuestion(item)}><Trash2 size={15} /></button></div></td></tr>)}</tbody></table></div>}</section></div>{categoryModal && <Modal title={categoryModal.mode === 'create' ? '新建公共分类' : '重命名分类'} onClose={() => setCategoryModal(null)}><form className="modal-form" onSubmit={saveCategory}><label>分类名称<input autoFocus maxLength={255} value={categoryName} onChange={event => setCategoryName(event.target.value)} placeholder="例如：浏览器与网络" required /></label><div className="modal-actions"><button type="button" className="button secondary" onClick={() => setCategoryModal(null)}>取消</button><button className="button primary" disabled={busy}>{busy ? '保存中…' : '保存'}</button></div></form></Modal>}{questionModal && <Modal title={questionModal.mode === 'create' ? '添加题目' : '编辑题目'} onClose={() => setQuestionModal(null)} wide><form className="modal-form" onSubmit={saveQuestion}><label>题目标题<input autoFocus maxLength={500} value={questionForm.title} onChange={event => setQuestionForm({ ...questionForm, title: event.target.value })} placeholder="输入面试题标题" required /></label><label>答案内容 <span className="label-hint">支持 Markdown 文本</span><textarea rows={10} value={questionForm.answer_md} onChange={event => setQuestionForm({ ...questionForm, answer_md: event.target.value })} placeholder="整理要点、步骤和示例代码…" required /></label><div className="modal-help"><FileCode size={15} /> Markdown 会原样保存；答案变更会递增题目版本并同步关联个人副本。</div><div className="modal-actions"><button type="button" className="button secondary" onClick={() => setQuestionModal(null)}>取消</button><button className="button primary" disabled={busy}>{busy ? '保存中…' : '保存题目'}</button></div></form></Modal>}</div>;
+  useEffect(() => {
+    setMobileOpen(false);
+    refreshBadge();
+  }, [location, refreshBadge]);
+
+  const section: Section = location.startsWith('/bank')
+    ? 'bank'
+    : location.startsWith('/imports')
+      ? 'imports'
+      : location.startsWith('/reviews')
+        ? 'reviews'
+        : location.startsWith('/users')
+          ? 'users'
+          : 'overview';
+
+  const titles: Record<Section, [string, string]> = {
+    overview: ['工作台', '概览与快捷入口'],
+    bank: ['公共题库', '分类与题目管理'],
+    imports: ['批量导入', '粘贴解析 · 预览 · 确认入库'],
+    reviews: ['审核中心', '用户投稿 · 通过 · 驳回'],
+    users: ['用户管理', '账号与访问状态'],
+  };
+
+  return (
+    <div className="admin-app">
+      <aside className={`admin-sidebar ${mobileOpen ? 'mobile-open' : ''}`}>
+        <Link to="/" className="admin-brand">
+          <span className="brand-icon">
+            <BookOpen size={19} />
+          </span>
+          <span>
+            <b>interview prep</b>
+            <small>ADMIN CONSOLE</small>
+          </span>
+          <button
+            className="sidebar-close"
+            onClick={(event) => {
+              event.preventDefault();
+              setMobileOpen(false);
+            }}
+          >
+            <X size={17} />
+          </button>
+        </Link>
+
+        <div className="sidebar-caption">
+          管理工作区 <MoreHorizontal size={16} />
+        </div>
+
+        <nav className="admin-nav">
+          <NavItem
+            to="/"
+            active={section === 'overview'}
+            icon={<LayoutDashboard size={18} />}
+            label="工作台"
+          />
+          <NavItem
+            to="/bank"
+            active={section === 'bank'}
+            icon={<Database size={18} />}
+            label="公共题库"
+          />
+          <NavItem
+            to="/imports"
+            active={section === 'imports'}
+            icon={<FileText size={18} />}
+            label="批量导入"
+          />
+          <NavItem
+            to="/reviews"
+            active={section === 'reviews'}
+            icon={<ClipboardList size={18} />}
+            label="审核中心"
+            badge={pendingReviews}
+          />
+          <NavItem
+            to="/users"
+            active={section === 'users'}
+            icon={<Users size={18} />}
+            label="用户管理"
+          />
+        </nav>
+
+        <div className="sidebar-spacer" />
+
+        <div className="sidebar-health">
+          <span className="health-indicator" />
+          <div>
+            <b>API 服务</b>
+            <small>Cookie / Token 验证</small>
+          </div>
+          <span className="health-tag">已连接</span>
+        </div>
+
+        <div className="sidebar-profile">
+          <div className="profile-avatar">{user.username.slice(0, 1).toUpperCase()}</div>
+          <div className="profile-text">
+            <b>{user.username}</b>
+            <small>系统管理员</small>
+          </div>
+          <button title="退出登录" onClick={onLogout}>
+            <LogOut size={16} />
+          </button>
+        </div>
+      </aside>
+
+      <div className="admin-main">
+        <header className="admin-topbar">
+          <button className="mobile-menu" onClick={() => setMobileOpen(!mobileOpen)}>
+            <Menu size={20} />
+          </button>
+          <div className="topbar-breadcrumb">
+            管理后台 <ChevronRight size={14} /> <b>{titles[section][0]}</b>
+          </div>
+          <div className="topbar-right">
+            <span className="today-label">Interview Prep / Admin</span>
+            <span className="topbar-separator" />
+            <span className="topbar-avatar">{user.username.slice(0, 1).toUpperCase()}</span>
+          </div>
+        </header>
+
+        <main className="admin-content">
+          <Routes>
+            <Route path="/" element={<DashboardPage user={user} />} />
+            <Route path="/bank/*" element={<BankPage />} />
+            <Route path="/imports" element={<ImportsPage />} />
+            <Route path="/reviews" element={<ReviewsPage onReviewsChanged={refreshBadge} />} />
+            <Route path="/users" element={<UsersPage currentUser={user} />} />
+            <Route path="*" element={<DashboardPage user={user} />} />
+          </Routes>
+        </main>
+
+        <footer className="admin-footer">
+          <span>INTERVIEW PREP ADMIN</span>
+          <span>管理员工作区 · 数据直接来自 API</span>
+        </footer>
+      </div>
+
+      {mobileOpen && (
+        <button
+          className="mobile-backdrop"
+          aria-label="关闭导航"
+          onClick={() => setMobileOpen(false)}
+        />
+      )}
+    </div>
+  );
 }
 
-function UsersPage({ currentUser }: { currentUser: AdminUser }) {
-  const [users, setUsers] = useState<AdminUser[]>([]); const [loading, setLoading] = useState(true); const [busy, setBusy] = useState(false); const [error, setError] = useState(''); const [notice, setNotice] = useState(''); const [createOpen, setCreateOpen] = useState(false); const [username, setUsername] = useState(''); const [credential, setCredential] = useState<{ username: string; password: string } | null>(null); const [filter, setFilter] = useState('all'); const [passwordTarget, setPasswordTarget] = useState<AdminUser | null>(null); const [newPassword, setNewPassword] = useState('');
-  const load = async () => { setLoading(true); setError(''); try { setUsers(await api.users()); } catch (err) { setError(errorMessage(err)); } finally { setLoading(false); } };
-  useEffect(() => { void load(); }, []);
-  const visible = users.filter(item => filter === 'all' || (filter === 'active' ? item.is_active : !item.is_active));
-  const create = async (event: FormEvent) => { event.preventDefault(); setBusy(true); setError(''); try { const created = await api.createUser(username.trim()); setCredential({ username: created.username, password: created.initial_password }); setUsername(''); setCreateOpen(false); await load(); } catch (err) { setError(errorMessage(err)); } finally { setBusy(false); } };
-  const reset = async (user: AdminUser) => { if (!window.confirm(`为 ${user.username} 生成新密码？旧密码会立即失效。`)) return; setBusy(true); setError(''); try { const result = await api.resetPassword(user.id); setCredential({ username: result.username, password: result.initial_password }); } catch (err) { setError(errorMessage(err)); } finally { setBusy(false); } };
-  const savePassword = async (event: FormEvent) => { event.preventDefault(); if (!passwordTarget) return; setBusy(true); setError(''); try { await api.setPassword(passwordTarget.id, newPassword); setNotice(`已为 ${passwordTarget.username} 设置新密码，旧密码已失效。`); setPasswordTarget(null); setNewPassword(''); } catch (err) { setError(errorMessage(err)); } finally { setBusy(false); } };
-  const toggle = async (user: AdminUser) => { if (user.id === currentUser.id && user.is_active) { setError('不能停用当前登录的管理员账号。'); return; } setBusy(true); setError(''); try { await api.updateUser(user.id, !user.is_active); setNotice(`${user.username} 已${user.is_active ? '停用' : '启用'}`); await load(); } catch (err) { setError(errorMessage(err)); } finally { setBusy(false); } };
-  return <div className="page"><PageHeading eyebrow="ACCOUNT DIRECTORY" title="用户管理" subtitle="创建普通用户、修改或重置密码、停用不再使用的账号。" action={<button className="button primary" onClick={() => setCreateOpen(true)}><Plus size={16} /> 创建用户</button>} /><ErrorBanner message={error} /><Notice message={notice} onClose={() => setNotice('')} /><section className="panel users-panel"><PanelTitle title="账号列表" subtitle={`${users.length} 个账号`} action={<div className="users-tools"><select value={filter} onChange={event => setFilter(event.target.value)}><option value="all">全部状态</option><option value="active">已启用</option><option value="inactive">已停用</option></select><button className="icon-only" onClick={load} title="刷新"><RefreshCw size={15} /></button></div>} />{loading ? <Loading label="正在读取用户…" /> : <div className="question-table-wrap"><table className="data-table"><thead><tr><th>用户</th><th>角色</th><th>状态</th><th>创建时间</th><th className="align-right">操作</th></tr></thead><tbody>{visible.map(user => <tr key={user.id}><td><div className="user-cell"><span className="user-avatar">{user.username.slice(0, 1).toUpperCase()}</span><span><b>{user.username}</b>{user.id === currentUser.id && <small>当前账号</small>}</span></div></td><td><span className={`role-pill ${user.role}`}>{user.role === 'admin' ? '管理员' : '普通用户'}</span></td><td><span className={`status-pill ${user.is_active ? 'enabled' : 'disabled'}`}><i />{user.is_active ? '已启用' : '已停用'}</span></td><td className="muted-cell">{user.created_at ? new Date(user.created_at).toLocaleString('zh-CN', { hour12: false }) : '—'}</td><td><div className="user-actions"><button className="button secondary tiny" disabled={busy} onClick={() => { setPasswordTarget(user); setNewPassword(''); }}><UserCog size={13} /> 修改密码</button><button className="button secondary tiny" disabled={busy} onClick={() => reset(user)}><KeyRound size={13} /> 重置密码</button><button className={`button tiny ${user.is_active ? 'danger-outline' : 'success-outline'}`} disabled={busy || (user.id === currentUser.id && user.is_active)} onClick={() => toggle(user)}>{user.is_active ? '停用' : '启用'}</button></div></td></tr>)}</tbody></table>{visible.length === 0 && <Empty label="没有符合条件的账号" detail="试试切换状态筛选。" />}</div>}</section><div className="security-hint"><ShieldCheck size={16} /><span>初始密码只在创建/重置响应中显示一次，请通过安全渠道交给用户。</span></div>{createOpen && <Modal title="创建普通用户" onClose={() => setCreateOpen(false)}><form className="modal-form" onSubmit={create}><label>用户名<input autoFocus maxLength={100} value={username} onChange={event => setUsername(event.target.value)} placeholder="输入新用户名" required /></label><p className="form-note">系统会自动生成随机初始密码，创建后请立即复制并交给用户。</p><div className="modal-actions"><button type="button" className="button secondary" onClick={() => setCreateOpen(false)}>取消</button><button className="button primary" disabled={busy}>{busy ? '创建中…' : '创建用户'}</button></div></form></Modal>}{credential && <CredentialModal credential={credential} onClose={() => setCredential(null)} />}{passwordTarget && <Modal title={`修改密码 · ${passwordTarget.username}`} onClose={() => setPasswordTarget(null)}><form className="modal-form" onSubmit={savePassword}><label>新密码<input type="password" autoFocus minLength={8} maxLength={128} value={newPassword} onChange={event => setNewPassword(event.target.value)} placeholder="至少 8 位" required /></label><p className="form-note">保存后新密码立即生效、旧密码失效；请通过安全渠道告知该用户。</p><div className="modal-actions"><button type="button" className="button secondary" onClick={() => setPasswordTarget(null)}>取消</button><button className="button primary" disabled={busy}>{busy ? '保存中…' : '保存新密码'}</button></div></form></Modal>}</div>;
+function NavItem({
+  to,
+  active,
+  icon,
+  label,
+  badge = 0,
+}: {
+  to: string;
+  active: boolean;
+  icon: ReactNode;
+  label: string;
+  badge?: number;
+}) {
+  return (
+    <Link to={to} className={`admin-nav-item ${active ? 'active' : ''}`}>
+      {icon}
+      <span>{label}</span>
+      {badge > 0 && <span className="nav-badge">{badge > 99 ? '99+' : badge}</span>}
+      {active && <i />}
+    </Link>
+  );
 }
-
-function ImportsPage() {
-  const [text, setText] = useState(''); const [items, setItems] = useState<EditableDraft[]>([]); const [loading, setLoading] = useState(false); const [busy, setBusy] = useState(false); const [error, setError] = useState(''); const [notice, setNotice] = useState(''); const [step, setStep] = useState<'paste' | 'preview'>('paste');
-  const active = items.filter(item => !item.is_deleted);
-  const parse = async () => { if (!text.trim()) { setError('先粘贴要整理的面试题文本。'); return; } setLoading(true); setError(''); try { const response = await api.parseImport(text); const initial: EditableDraft[] = response.items.map(item => ({ ...item, is_deleted: false, _uid: makeDraftUid() })); setItems(initial); setStep('preview'); const duplicate = await api.previewImport(response.items).catch(() => null); if (duplicate) setItems(current => current.map((item, idx) => duplicate.items[idx] ? { ...item, possible_duplicate_of: duplicate.items[idx].possible_duplicate_of, duplicate_title: duplicate.items[idx].duplicate_title, duplicate_score: duplicate.items[idx].duplicate_score } : item)); } catch (err) { setError(errorMessage(err)); } finally { setLoading(false); } };
-  const patch = (uid: string, changes: Partial<Draft>) => setItems(current => current.map(item => item._uid === uid ? { ...item, ...changes } : item));
-  const commit = async () => { setBusy(true); setError(''); try { const payload: Draft[] = items.map(({ _uid: _, ...rest }) => rest); const result = await api.commitImport(payload); setNotice(`成功导入 ${result.imported_count} 道题，分类和题目已写入公共题库。`); setItems([]); setText(''); setStep('paste'); } catch (err) { setError(errorMessage(err)); } finally { setBusy(false); } };
-  return <div className="page"><PageHeading eyebrow="PASTE · PREVIEW · COMMIT" title="批量导入" subtitle="粘贴整段文本，让模型帮你拆成题目；检查并修改后再确认入库。" /><ErrorBanner message={error} /><Notice message={notice} onClose={() => setNotice('')} />{step === 'paste' ? <div className="import-layout"><section className="panel paste-panel"><PanelTitle title="粘贴面试题文本" subtitle="支持普通文本、问答标记和 Markdown；上限 200000 字符。" /><textarea className="paste-textarea" value={text} onChange={event => setText(event.target.value)} placeholder={'把一大段面试题和答案粘贴到这里…\n\n例如：\nQ: 什么是闭包？\nA: 闭包是函数和词法作用域的组合。\n\nQ: Flex 和 Grid 有什么区别？\nA: Flex 适合一维布局，Grid 适合二维布局。'} /><div className="paste-footer"><span>{text.length.toLocaleString()} / 200,000 字符</span><button className="button primary" disabled={loading || !text.trim()} onClick={parse}>{loading ? <><LoaderCircle className="spin" size={15} /> 正在解析整段文本…</> : <><Sparkles size={15} /> 解析并查看草稿</>}</button></div></section><aside className="panel import-guide"><span className="guide-icon"><Sparkles size={19} /></span><div className="eyebrow-small">HOW IT WORKS</div><h3>先整理，再入库。</h3><div className="guide-step"><b>01</b><span><strong>粘贴全部内容</strong><small>一次提交整段题目，不需要上传文件。</small></span></div><div className="guide-step"><b>02</b><span><strong>模型拆分问答</strong><small>模型提取分类、标题和答案，返回预览。</small></span></div><div className="guide-step"><b>03</b><span><strong>检查后确认</strong><small>可修改或软删除；只有确认才写进公共题库。</small></span></div><div className="guide-foot"><ShieldCheck size={14} /> 取消预览不会改动题库</div></aside></div> : <section className="panel import-preview"><div className="preview-header"><div><div className="eyebrow-small">REVIEW BEFORE IMPORT</div><h2>题目预览 <span>{active.length}</span></h2><p>改动只在当前浏览器预览中；软删除项不会写入数据库。</p></div><div className="preview-buttons"><button className="button secondary" onClick={() => { setStep('paste'); setError(''); }}>返回修改原文</button><button className="button primary" disabled={!active.length || busy} onClick={commit}>{busy ? '正在导入…' : <>确认导入 {active.length} 道 <ArrowRight size={15} /></>}</button></div></div><div className="preview-list">{items.map((item, index) => <article className={`draft-card ${item.is_deleted ? 'draft-deleted' : ''}`} key={item._uid}><div className="draft-index">{String(index + 1).padStart(2, '0')}</div><div className="draft-fields"><label>分类<input value={item.category_name} disabled={item.is_deleted} onChange={event => patch(item._uid, { category_name: event.target.value })} /></label><label>题目标题<input value={item.title} disabled={item.is_deleted} onChange={event => patch(item._uid, { title: event.target.value })} /></label><label>答案内容<textarea rows={4} value={item.answer_md} disabled={item.is_deleted} onChange={event => patch(item._uid, { answer_md: event.target.value })} /></label>{item.possible_duplicate_of && <div className="duplicate-hint"><CircleAlert size={14} /><span>可能与公共题 <b>#{item.possible_duplicate_of}</b>「{item.duplicate_title}」重复（相似度 {Math.round((item.duplicate_score || 0) * 100)}%）。请确认是否仍要导入。</span></div>}</div><button className={`draft-delete ${item.is_deleted ? 'restore' : ''}`} onClick={() => patch(item._uid, { is_deleted: !item.is_deleted })}>{item.is_deleted ? '恢复' : <><Trash2 size={15} /> 删除</>}</button></article>)}</div>{!items.length && <Empty label="没有题目草稿" detail="返回粘贴文本重新解析。" />}</section>}</div>;
-}
-
-function ReviewsPage() {
-  const [filter, setFilter] = useState<'pending' | 'approved' | 'rejected' | 'all'>('pending');
-  const [reviews, setReviews] = useState<ReviewRequest[]>([]);
-  const [categories, setCategories] = useState<Category[]>([]);
-  const [loading, setLoading] = useState(true); const [busy, setBusy] = useState(false);
-  const [error, setError] = useState(''); const [notice, setNotice] = useState('');
-  const [detail, setDetail] = useState<ReviewRequest | null>(null);
-  const [current, setCurrent] = useState<PublicQuestionDetail | null>(null);
-  const [rejecting, setRejecting] = useState(false); const [note, setNote] = useState('');
-  const load = async (status = filter) => { setLoading(true); setError(''); try { const [rows, cats] = await Promise.all([api.reviews(status), api.categories()]); setReviews(rows); setCategories(cats); } catch (err) { setError(errorMessage(err)); } finally { setLoading(false); } };
-  useEffect(() => { void load(filter); }, [filter]);
-  const openDetail = async (item: ReviewRequest) => { setDetail(item); setCurrent(null); setRejecting(false); setNote(''); if (item.type === 'edit_question' && item.target_question_id != null) { try { setCurrent(await api.publicQuestion(item.target_question_id)); } catch { setCurrent(null); } } };
-  const approve = async () => { if (!detail) return; setBusy(true); setError(''); try { await api.approveReview(detail.id); setNotice('已通过投稿，公共题库已更新。'); setDetail(null); await load(); } catch (err) { setError(errorMessage(err)); } finally { setBusy(false); } };
-  const reject = async () => { if (!detail) return; if (!note.trim()) { setError('驳回时必须填写管理员备注。'); return; } setBusy(true); setError(''); try { await api.rejectReview(detail.id, note.trim()); setNotice('已驳回投稿，申请人可以看到备注。'); setDetail(null); await load(); } catch (err) { setError(errorMessage(err)); } finally { setBusy(false); } };
-  const categoryName = (id: number | null) => categories.find(cat => cat.id === id)?.name ?? (id == null ? '—' : `#${id}（已删除）`);
-  const statusLabel = { pending: '待审核', approved: '已通过', rejected: '已驳回' } as const;
-  const tabs: { key: typeof filter; label: string }[] = [{ key: 'pending', label: '待审核' }, { key: 'approved', label: '已通过' }, { key: 'rejected', label: '已驳回' }, { key: 'all', label: '全部' }];
-  return <div className="page"><PageHeading eyebrow="REVIEW CENTER" title="审核中心" subtitle="处理用户向公共题库的投稿：新题收录与内容改进。通过后自动入库并同步个人副本。" /><ErrorBanner message={error} /><Notice message={notice} onClose={() => setNotice('')} /><section className="panel"><PanelTitle title="投稿列表" subtitle={`${reviews.length} 条记录`} action={<div className="users-tools"><div className="review-tabs">{tabs.map(tab => <button key={tab.key} className={`review-tab ${filter === tab.key ? 'active' : ''}`} onClick={() => setFilter(tab.key)}>{tab.label}</button>)}</div><button className="icon-only" onClick={() => load()} title="刷新"><RefreshCw size={15} /></button></div>} />{loading ? <Loading label="正在读取投稿…" /> : reviews.length === 0 ? <Empty label="没有符合条件的投稿" detail={filter === 'pending' ? '当前没有待审核的投稿。' : '试试切换状态筛选。'} /> : <div className="question-table-wrap"><table className="data-table"><thead><tr><th>投稿标题</th><th>类型</th><th>申请人</th><th>状态</th><th>提交时间</th><th className="align-right">操作</th></tr></thead><tbody>{reviews.map(item => <tr key={item.id}><td><button className="table-title" onClick={() => openDetail(item)}>{item.proposed_title}</button><small className="table-answer-preview">{item.reason.slice(0, 60)}{item.reason.length > 60 ? '…' : ''}</small></td><td><span className={`type-pill ${item.type}`}>{item.type === 'new_question' ? '新题收录' : '内容改进'}</span></td><td><div className="user-cell"><span className="user-avatar">{item.username.slice(0, 1).toUpperCase()}</span><b>{item.username}</b></div></td><td><span className={`status-pill ${item.status}`}><i />{statusLabel[item.status]}</span></td><td className="muted-cell">{new Date(item.created_at).toLocaleString('zh-CN', { hour12: false })}</td><td><div className="table-actions"><button className="button secondary tiny" onClick={() => openDetail(item)}>查看{item.status === 'pending' ? ' / 审核' : ''}</button></div></td></tr>)}</tbody></table></div>}</section>{detail && <Modal title={detail.status === 'pending' ? '审核投稿' : '投稿详情'} onClose={() => setDetail(null)} wide><div className="review-detail"><div className="review-meta-grid"><div><small>申请人</small><b>{detail.username}</b></div><div><small>类型</small><b>{detail.type === 'new_question' ? '新题收录' : '内容改进'}</b></div><div><small>{detail.type === 'new_question' ? '建议分类' : '目标公共题'}</small><b>{detail.type === 'new_question' ? categoryName(detail.suggested_category_id) : current ? `#${current.id} ${current.title}` : detail.target_question_id != null ? `#${detail.target_question_id}（题目已删除）` : '—'}</b></div><div><small>状态</small><b>{statusLabel[detail.status]}</b></div></div><div className="review-reason"><small>投稿理由</small><p>{detail.reason}</p></div>{detail.type === 'edit_question' && detail.status === 'pending' && <div className="review-compare"><div className="compare-col"><div className="compare-head">当前公共题内容{!current && <span className="compare-missing">（题目已删除或不可读）</span>}</div><h4>{current?.title ?? '—'}</h4><pre className="compare-body">{current?.answer_md ?? '无法读取当前内容，通过后将以建议内容为准更新目标题目。'}</pre></div><div className="compare-col proposed"><div className="compare-head">建议修改为</div><h4>{detail.proposed_title}</h4><pre className="compare-body">{detail.proposed_answer_md}</pre></div></div>}{(detail.type === 'new_question' || detail.status !== 'pending') && <div className="review-proposed"><div className="compare-head">{detail.status === 'pending' ? '投稿内容（通过后写入公共题库）' : '投稿内容'}</div><h4>{detail.proposed_title}</h4><pre className="compare-body">{detail.proposed_answer_md}</pre></div>}{detail.admin_note && <div className="review-note"><small>管理员备注</small><p>{detail.admin_note}</p></div>}{detail.status === 'pending' ? (rejecting ? <div className="modal-form"><label>驳回备注（必填，申请人可见）<textarea autoFocus rows={3} value={note} onChange={event => setNote(event.target.value)} placeholder="说明驳回原因，例如：答案不完整、与现有题目重复…" /></label><div className="modal-actions"><button className="button secondary" disabled={busy} onClick={() => setRejecting(false)}>返回</button><button className="button danger-outline" disabled={busy || !note.trim()} onClick={reject}>{busy ? '提交中…' : '确认驳回'}</button></div></div> : <div className="modal-actions review-actions"><button className="button secondary" onClick={() => setDetail(null)}>关闭</button><button className="button danger-outline" disabled={busy} onClick={() => { setRejecting(true); setError(''); }}>驳回</button><button className="button primary" disabled={busy} onClick={approve}>{busy ? '处理中…' : <><Check size={15} /> 通过并入库</>}</button></div>) : <div className="modal-actions"><button className="button secondary" onClick={() => setDetail(null)}>关闭</button></div>}</div></Modal>}</div>;
-}
-
-function CredentialModal({ credential, onClose }: { credential: { username: string; password: string }; onClose: () => void }) {
-  const [copied, setCopied] = useState(false); const copy = async () => { try { await navigator.clipboard.writeText(`用户名：${credential.username}\n初始密码：${credential.password}`); setCopied(true); } catch { setCopied(false); } };
-  return <Modal title="账号已创建" onClose={onClose}><div className="credential-warning"><ShieldCheck size={18} /><span>初始密码只会显示这一次，请复制并通过安全渠道交给用户。</span></div><div className="credential-box"><small>用户名</small><b>{credential.username}</b><small>随机初始密码</small><code>{credential.password}</code></div><div className="modal-actions"><button className="button secondary" onClick={onClose}>关闭</button><button className="button primary" onClick={copy}>{copied ? <><Check size={15} /> 已复制</> : '复制账号信息'}</button></div></Modal>;
-}
-function Modal({ title, onClose, children, wide = false }: { title: string; onClose: () => void; children: React.ReactNode; wide?: boolean }) { return <div className="modal-backdrop" onMouseDown={event => { if (event.target === event.currentTarget) onClose(); }}><section className={`modal ${wide ? 'wide' : ''}`}><header><h2>{title}</h2><button className="icon-only" onClick={onClose}><X size={18} /></button></header>{children}</section></div>; }
-function Loading({ label }: { label: string }) { return <div className="loading"><LoaderCircle className="spin" size={20} /><span>{label}</span></div>; }
-function Empty({ label, detail }: { label: string; detail: string }) { return <div className="empty"><FolderOpen size={23} /><b>{label}</b><span>{detail}</span></div>; }
-function CircleAlert({ size = 16 }: { size?: number }) { return <span className="alert-mark" style={{ width: size, height: size }}>!</span>; }
-function FileCode({ size = 15 }: { size?: number }) { return <ClipboardList size={size} />; }

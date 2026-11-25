@@ -10,6 +10,7 @@ from app.api.imports import router as imports_router
 from app.api.my_bank import router as my_bank_router
 from app.api.public_bank import router as public_bank_router
 from app.api.review_requests import router as review_requests_router
+from app.api.search import router as search_router
 from app.api.starred import router as starred_router
 from app.core.config import settings
 
@@ -37,6 +38,7 @@ def create_app() -> FastAPI:
     app.include_router(review_requests_router)
     app.include_router(admin_reviews_router)
     app.include_router(ai_router)
+    app.include_router(search_router)
 
     @app.get("/api/health")
     async def health() -> dict[str, str]:

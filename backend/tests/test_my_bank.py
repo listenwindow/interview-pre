@@ -251,3 +251,44 @@ async def test_customized_copy_is_not_overwritten_and_can_sync_manually(my_conte
     assert synced.json()["answer_md"] == "公共新答案v2"
     assert synced.json()["source_version"] == 2
     assert synced.json()["is_customized"] is False
+
+
+@pytest.mark.asyncio
+async def test_mastery_status_and_global_search(my_context) -> None:
+    client, _, admin_name, user_a, user_b = my_context
+    await login(client, admin_name)
+    pub_cat = (await client.post("/api/admin/categories", json={"name": f"搜索分类_{uuid.uuid4().hex[:6]}"})).json()
+    pub_q = (await client.post(
+        "/api/admin/questions",
+        json={"category_id": pub_cat["id"], "title": "TCP 与 UDP 区别_uniq918", "answer_md": "面向连接 vs 无连接"},
+    )).json()
+
+    client.cookies.clear()
+    await login(client, user_a)
+    my_cat = (await client.post("/api/my/categories", json={"name": "网络笔记"})).json()
+    q1 = (await client.post("/api/my/questions", json={"category_id": my_cat["id"], "title": "三次握手_uniq918", "answer_md": "SYN ACK"})).json()
+    q2 = (await client.post("/api/my/questions", json={"category_id": my_cat["id"], "title": "四次挥手_uniq918", "answer_md": "FIN ACK"})).json()
+    assert q1["mastery_status"] == "unfamiliar"
+
+    # 更新掌握状态并按掌握状态筛选
+    updated = await client.patch(f"/api/my/questions/{q1['id']}/mastery", json={"mastery_status": "mastered"})
+    assert updated.status_code == 200 and updated.json()["mastery_status"] == "mastered"
+    fuzzy = await client.patch(f"/api/my/questions/{q2['id']}/mastery", json={"mastery_status": "fuzzy"})
+    assert fuzzy.status_code == 200 and fuzzy.json()["mastery_status"] == "fuzzy"
+    assert (await client.patch(f"/api/my/questions/{q1['id']}/mastery", json={"mastery_status": "invalid"})).status_code == 422
+
+    unmastered = (await client.get(f"/api/my/questions?category_id={my_cat['id']}&mastery_status=unmastered")).json()
+    assert [item["id"] for item in unmastered] == [q2["id"]]
+    mastered = (await client.get(f"/api/my/questions?category_id={my_cat['id']}&mastery_status=mastered")).json()
+    assert [item["id"] for item in mastered] == [q1["id"]]
+
+    # 全局关键词搜索同时命中公共题与当前用户个人题，且不泄露其他用户私有题
+    res_a = (await client.get("/api/search?q=uniq918")).json()
+    assert any(item["id"] == pub_q["id"] for item in res_a["public"])
+    assert {item["id"] for item in res_a["mine"]} == {q1["id"], q2["id"]}
+
+    client.cookies.clear()
+    await login(client, user_b)
+    res_b = (await client.get("/api/search?q=uniq918")).json()
+    assert any(item["id"] == pub_q["id"] for item in res_b["public"])
+    assert res_b["mine"] == []

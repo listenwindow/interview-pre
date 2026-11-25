@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Identity, Index, Integer, String, Text, UniqueConstraint, func
+from sqlalchemy import Boolean, CheckConstraint, DateTime, ForeignKey, Identity, Index, Integer, String, Text, UniqueConstraint, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
@@ -19,6 +19,7 @@ class UserCategory(Base):
 class UserQuestion(Base):
     __tablename__ = "user_questions"
     __table_args__ = (
+        CheckConstraint("mastery_status IN ('unfamiliar', 'fuzzy', 'mastered')", name="ck_user_questions_mastery"),
         Index("ix_user_questions_owner_cat_sort", "owner_id", "category_id", "sort_order"),
         Index("ix_user_questions_source_public", "source_public_id"),
     )
@@ -32,6 +33,7 @@ class UserQuestion(Base):
     source_public_id: Mapped[int | None] = mapped_column(ForeignKey("public_questions.id", ondelete="SET NULL"), nullable=True)
     source_version: Mapped[int | None] = mapped_column(Integer, nullable=True)
     is_customized: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
+    mastery_status: Mapped[str] = mapped_column(String(20), nullable=False, default="unfamiliar", server_default="unfamiliar")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now())
 

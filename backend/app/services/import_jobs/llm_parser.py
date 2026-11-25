@@ -1,12 +1,12 @@
 import json
 import logging
+import re
 
 from openai import AsyncOpenAI
 from pydantic import ValidationError
 
 from app.core.config import settings
 from app.schemas.imports import ParsedDraft
-from app.services.import_jobs.heuristic import split_text
 
 logger = logging.getLogger(__name__)
 MAX_LLM_CHUNK_CHARS = 6000
@@ -14,6 +14,54 @@ MAX_LLM_CHUNK_CHARS = 6000
 
 class LLMParserError(Exception):
     """模型调用失败或返回内容不符合题目结构时抛出。"""
+
+
+def split_text(text: str, max_chars: int = MAX_LLM_CHUNK_CHARS) -> list[str]:
+    """按段落优先切分，保证每块长度不超过上限且不丢字符。"""
+    if max_chars < 1:
+        raise ValueError("max_chars 必须大于 0")
+    normalized = text.replace("\r\n", "\n").strip()
+    if not normalized:
+        return []
+
+    chunks: list[str] = []
+    current = ""
+    for paragraph in (part.strip() for part in re.split(r"\n\s*\n", normalized)):
+        if not paragraph:
+            continue
+        remaining = paragraph
+        while remaining:
+            if current:
+                available = max_chars - len(current) - 2
+                if len(remaining) <= available:
+                    current += "\n\n" + remaining
+                    remaining = ""
+                    continue
+                if available <= 0:
+                    chunks.append(current)
+                    current = ""
+                    continue
+                split_at = remaining.rfind("\n", 0, available + 1)
+                if split_at < 1:
+                    split_at = available
+                piece = remaining[:split_at].rstrip()
+                current += "\n\n" + piece
+                chunks.append(current)
+                current = ""
+                remaining = remaining[split_at:].lstrip("\n")
+            elif len(remaining) <= max_chars:
+                current, remaining = remaining, ""
+            else:
+                split_at = remaining.rfind("\n", 0, max_chars + 1)
+                if split_at < 1:
+                    split_at = max_chars
+                piece = remaining[:split_at].rstrip()
+                if piece:
+                    chunks.append(piece)
+                remaining = remaining[split_at:].lstrip("\n")
+    if current:
+        chunks.append(current)
+    return chunks
 
 
 def _sanitize_raw_item(item: object) -> dict[str, object]:
@@ -91,8 +139,3 @@ async def parse_all_pasted_text(text: str) -> list[ParsedDraft]:
         raise LLMParserError("模型调用失败或响应无法读取，请稍后重试") from exc
     finally:
         await client.close()
-
-
-async def parse_chunk_with_llm(raw_text: str) -> list[ParsedDraft]:
-    """兼容旧的逐块解析入口，委托给整段解析函数。"""
-    return await parse_all_pasted_text(raw_text)
