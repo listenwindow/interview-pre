@@ -6,12 +6,26 @@ from pydantic import ValidationError
 
 from app.core.config import settings
 from app.schemas.imports import ParsedDraft
+from app.services.import_jobs.heuristic import split_text
 
 logger = logging.getLogger(__name__)
+MAX_LLM_CHUNK_CHARS = 6000
 
 
 class LLMParserError(Exception):
     """模型调用失败或返回内容不符合题目结构时抛出。"""
+
+
+def _sanitize_raw_item(item: object) -> dict[str, object]:
+    if not isinstance(item, dict):
+        raise LLMParserError("模型返回题目字段不完整或类型不正确")
+    sanitized = dict(item)
+    if isinstance(sanitized.get("category_name"), str):
+        sanitized["category_name"] = sanitized["category_name"].strip()[:255]
+    if isinstance(sanitized.get("title"), str):
+        sanitized["title"] = sanitized["title"].strip()[:500]
+    sanitized["is_deleted"] = False
+    return sanitized
 
 
 def _parse_json_items(content: str) -> list[ParsedDraft]:
@@ -30,34 +44,46 @@ def _parse_json_items(content: str) -> list[ParsedDraft]:
     if not isinstance(raw_items, list):
         raise LLMParserError("模型返回结果必须是 JSON 数组")
     try:
-        return [ParsedDraft.model_validate({**item, "is_deleted": False}) for item in raw_items]
+        return [ParsedDraft.model_validate(_sanitize_raw_item(item)) for item in raw_items]
     except ValidationError as exc:
         raise LLMParserError("模型返回题目字段不完整或类型不正确") from exc
 
 
+async def _parse_single_chunk(client: AsyncOpenAI, chunk_text: str) -> list[ParsedDraft]:
+    response = await client.chat.completions.create(
+        model=settings.llm_model,
+        temperature=0,
+        messages=[
+            {
+                "role": "system",
+                "content": (
+                    "你负责整理用户粘贴的面试题文本。一次解析完整段落，拆出所有问答对，保留答案原意，不要补写或编造。"
+                    "只输出 JSON 数组，每项固定包含 category_name、title、answer_md 三个字符串字段。"
+                    "无法判断分类时 category_name 填写未分类；不要将解释文字放在 JSON 数组之外。"
+                ),
+            },
+            {"role": "user", "content": chunk_text},
+        ],
+    )
+    if not response.choices:
+        raise LLMParserError("模型未返回解析结果")
+    content = response.choices[0].message.content or ""
+    return _parse_json_items(content)
+
+
 async def parse_all_pasted_text(text: str) -> list[ParsedDraft]:
-    """把用户粘贴的整段文本一次性交给小模型，并校验拆出的所有题目。"""
+    """按段落自动分段调用模型解析，避免超长文本触发单次输出截断。"""
     if not settings.llm_base_url or not settings.llm_api_key or not settings.llm_model:
         raise LLMParserError("尚未配置 LLM_BASE_URL、LLM_API_KEY 和 LLM_MODEL")
+    chunks = split_text(text, max_chars=MAX_LLM_CHUNK_CHARS)
+    if not chunks:
+        return []
     client = AsyncOpenAI(base_url=settings.llm_base_url, api_key=settings.llm_api_key, max_retries=0, timeout=120.0)
     try:
-        response = await client.chat.completions.create(
-            model=settings.llm_model,
-            temperature=0,
-            messages=[
-                {
-                    "role": "system",
-                    "content": (
-                        "你负责整理用户粘贴的面试题文本。一次解析完整段落，拆出所有问答对，保留答案原意，不要补写或编造。"
-                        "只输出 JSON 数组，每项固定包含 category_name、title、answer_md 三个字符串字段。"
-                        "无法判断分类时 category_name 填写未分类；不要将解释文字放在 JSON 数组之外。"
-                    ),
-                },
-                {"role": "user", "content": text},
-            ],
-        )
-        content = response.choices[0].message.content or ""
-        return _parse_json_items(content)
+        all_items: list[ParsedDraft] = []
+        for chunk in chunks:
+            all_items.extend(await _parse_single_chunk(client, chunk))
+        return all_items
     except LLMParserError:
         raise
     except Exception as exc:

@@ -189,3 +189,53 @@ async def test_import_public_questions_deep_copy_skip_and_propagation(my_context
     await login(client, user_a)
     copies = (await client.get(f"/api/my/questions?category_id={target_id}")).json()
     assert copies[0]["title"] == "公共题一改" and copies[0]["answer_md"] == "新答案" and copies[0]["source_version"] == 2
+
+
+@pytest.mark.asyncio
+async def test_customized_copy_is_not_overwritten_and_can_sync_manually(my_context) -> None:
+    client, _, admin_name, user_a, _ = my_context
+    await login(client, admin_name)
+    public_category = (await client.post("/api/admin/categories", json={"name": f"保护分类_{uuid.uuid4().hex[:8]}"})).json()
+    p1 = (await client.post("/api/admin/questions", json={"category_id": public_category["id"], "title": "公共原题", "answer_md": "公共原答案"})).json()
+
+    client.cookies.clear()
+    await login(client, user_a)
+    imported = (await client.post("/api/my/questions/import", json={"public_question_ids": [p1["id"]]})).json()
+    copy_id = imported["imported"][0]["id"]
+    category_id = imported["target_category_id"]
+    assert imported["imported"][0]["is_customized"] is False
+    assert imported["imported"][0]["public_version"] == 1
+
+    # 用户编辑个人副本，自动标记为 is_customized=True
+    edited = await client.patch(
+        f"/api/my/questions/{copy_id}",
+        json={"category_id": category_id, "title": "我的笔记标题", "answer_md": "我的个人笔记答案"},
+    )
+    assert edited.status_code == 200
+    assert edited.json()["is_customized"] is True
+
+    # 管理员更新公共题，用户的自定义副本不被静默覆盖，但能看到 public_version=2
+    client.cookies.clear()
+    await login(client, admin_name)
+    updated_pub = await client.patch(
+        f"/api/admin/questions/{p1['id']}",
+        json={"category_id": public_category["id"], "title": "公共新标题v2", "answer_md": "公共新答案v2"},
+    )
+    assert updated_pub.status_code == 200 and updated_pub.json()["version"] == 2
+
+    client.cookies.clear()
+    await login(client, user_a)
+    listed = (await client.get(f"/api/my/questions?category_id={category_id}")).json()
+    assert listed[0]["title"] == "我的笔记标题"
+    assert listed[0]["answer_md"] == "我的个人笔记答案"
+    assert listed[0]["is_customized"] is True
+    assert listed[0]["source_version"] == 1
+    assert listed[0]["public_version"] == 2
+
+    # 用户确认手动同步后，内容恢复为最新公共版本，is_customized 重置为 False
+    synced = await client.post(f"/api/my/questions/{copy_id}/sync")
+    assert synced.status_code == 200
+    assert synced.json()["title"] == "公共新标题v2"
+    assert synced.json()["answer_md"] == "公共新答案v2"
+    assert synced.json()["source_version"] == 2
+    assert synced.json()["is_customized"] is False

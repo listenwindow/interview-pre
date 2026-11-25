@@ -117,3 +117,37 @@ async def test_admin_routes_reject_anonymous_and_regular_user(admin_client) -> N
     assert (await client.post("/api/admin/users/1/reset-password")).status_code == 403
     assert (await client.patch("/api/admin/users/1/password", json={"new_password": "hacked-pass-1"})).status_code == 403
     assert (await client.patch("/api/admin/users/1", json={"is_active": False})).status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_reset_and_set_password_invalidate_existing_user_sessions(admin_client) -> None:
+    client, _, _, admin_token = admin_client
+    created = await client.post("/api/admin/users", json={"username": "session-user"})
+    assert created.status_code == 201
+    user_id = created.json()["id"]
+    init_password = created.json()["initial_password"]
+
+    # 用户登录并拿到 Cookie 与 Bearer Token
+    client.cookies.clear()
+    login1 = await client.post("/api/auth/login", json={"username": "session-user", "password": init_password})
+    assert login1.status_code == 200
+    token1 = login1.json()["access_token"]
+    client.cookies.clear()
+    assert (await client.get("/api/auth/me", headers={"Authorization": f"Bearer {token1}"})).status_code == 200
+
+    # 管理员重置密码后，旧会话立即失效
+    client.cookies.set("access_token", admin_token)
+    reset = await client.post(f"/api/admin/users/{user_id}/reset-password")
+    assert reset.status_code == 200
+    client.cookies.clear()
+    assert (await client.get("/api/auth/me", headers={"Authorization": f"Bearer {token1}"})).status_code == 401
+
+    # 用户使用重置后密码登录，随后管理员直接设置新密码，旧会话再次立即失效
+    login2 = await client.post("/api/auth/login", json={"username": "session-user", "password": reset.json()["initial_password"]})
+    assert login2.status_code == 200
+    token2 = login2.json()["access_token"]
+    client.cookies.set("access_token", admin_token)
+    set_pw = await client.patch(f"/api/admin/users/{user_id}/password", json={"new_password": "admin-set-pass-9"})
+    assert set_pw.status_code == 204
+    client.cookies.clear()
+    assert (await client.get("/api/auth/me", headers={"Authorization": f"Bearer {token2}"})).status_code == 401

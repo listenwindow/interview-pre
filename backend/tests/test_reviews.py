@@ -156,3 +156,32 @@ async def test_admin_approve_edit_propagates_and_reject(review_context) -> None:
     titles = [q["title"] for q in (await client.get(f"/api/admin/questions?category_id={category_id}")).json()]
     assert "将被驳回" not in titles
     assert (await client.get("/api/admin/review-requests?status=rejected")).json()[0]["id"] == new_review["id"]
+
+
+@pytest.mark.asyncio
+async def test_delete_public_question_and_category_with_review_requests_sets_null(review_context) -> None:
+    client, _, admin_name, user_a, _ = review_context
+    category_id, question_id = await make_public_question(client, admin_name, title="待删公共题")
+
+    client.cookies.clear()
+    await login(client, user_a)
+    edit_rv = await client.post(
+        "/api/review-requests",
+        json={"type": "edit_question", "target_question_id": question_id, "proposed_title": "改题", "proposed_answer_md": "改答", "reason": "改进"},
+    )
+    new_rv = await client.post(
+        "/api/review-requests",
+        json={"type": "new_question", "suggested_category_id": category_id, "proposed_title": "新题", "proposed_answer_md": "新答", "reason": "补充"},
+    )
+    assert edit_rv.status_code == 201 and new_rv.status_code == 201
+
+    # 即使存在关联投稿记录，管理员仍可正常删除公共题与空分类，且投稿外键置空不报 500
+    client.cookies.clear()
+    await login(client, admin_name)
+    assert (await client.delete(f"/api/admin/questions/{question_id}")).status_code == 204
+    assert (await client.delete(f"/api/admin/categories/{category_id}")).status_code == 204
+
+    all_reviews = (await client.get("/api/admin/review-requests?status=all")).json()
+    by_id = {row["id"]: row for row in all_reviews}
+    assert by_id[edit_rv.json()["id"]]["target_question_id"] is None
+    assert by_id[new_rv.json()["id"]]["suggested_category_id"] is None

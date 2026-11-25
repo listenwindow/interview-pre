@@ -18,6 +18,7 @@ from app.models.user_bank import UserQuestion
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/ai", tags=["ai"])
+MAX_HISTORY_MESSAGES = 20
 
 
 class ChatRequest(BaseModel):
@@ -30,6 +31,29 @@ class MessageResponse(BaseModel):
     role: str
     content: str
     created_at: str
+
+
+def _build_history_messages(history: list[AiMessage]) -> list[dict[str, str]]:
+    """裁剪历史上下文并清理因上次失败残留的未回复 user 消息，避免角色连续重复或超出上下文上限。"""
+    cleaned: list[dict[str, str]] = []
+    for row in history:
+        if row.role == "user":
+            if cleaned and cleaned[-1]["role"] == "user":
+                cleaned[-1] = {"role": "user", "content": row.content}
+            else:
+                cleaned.append({"role": "user", "content": row.content})
+        elif row.role == "assistant":
+            if not cleaned or cleaned[-1]["role"] == "assistant":
+                continue
+            cleaned.append({"role": "assistant", "content": row.content})
+    # 尾部若残留未获回复的 user 消息，在追加本次新问题前剔除，保证交替角色合法。
+    if cleaned and cleaned[-1]["role"] == "user":
+        cleaned.pop()
+    if len(cleaned) > MAX_HISTORY_MESSAGES:
+        cleaned = cleaned[-MAX_HISTORY_MESSAGES:]
+        if cleaned and cleaned[0]["role"] == "assistant":
+            cleaned = cleaned[1:]
+    return cleaned
 
 
 async def _owned_question(db: AsyncSession, user_id: int, question_id: int) -> UserQuestion:
@@ -80,7 +104,7 @@ async def chat(
     client = AsyncOpenAI(base_url=settings.llm_base_url, api_key=settings.llm_api_key, max_retries=0, timeout=120.0)
     messages = [
         {"role": "system", "content": f"你是面试题答疑助手。请结合题目给出准确、清晰的解释。\n题目：{question.title}\n参考答案：{question.answer_md}"},
-        *[{"role": row.role, "content": row.content} for row in history],
+        *_build_history_messages(history),
         {"role": "user", "content": data.message},
     ]
 
@@ -89,7 +113,9 @@ async def chat(
         try:
             stream = await client.chat.completions.create(model=settings.llm_model, messages=messages, stream=True)
             async for chunk in stream:
-                delta = chunk.choices[0].delta.content or ""
+                if not chunk.choices:
+                    continue
+                delta = getattr(chunk.choices[0].delta, "content", None) or ""
                 if delta:
                     assistant_text += delta
                     yield f"data: {json.dumps({'delta': delta}, ensure_ascii=False)}\n\n"

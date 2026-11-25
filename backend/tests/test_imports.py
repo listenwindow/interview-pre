@@ -195,3 +195,45 @@ async def test_commit_skips_soft_deleted_drafts_and_rejects_all_deleted(import_c
         json={"items": [{"category_name": "数据库", "title": "删除题", "answer_md": "答案", "is_deleted": True}]},
     )
     assert all_deleted.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_parse_all_pasted_text_chunks_large_input_and_clamps_long_fields(monkeypatch) -> None:
+    import json
+    from types import SimpleNamespace
+    from app.services.import_jobs import llm_parser
+
+    calls: list[str] = []
+
+    class FakeChunkClient:
+        def __init__(self, **kwargs) -> None:
+            class Completions:
+                async def create(self, **req):
+                    chunk_text = req["messages"][1]["content"]
+                    calls.append(chunk_text)
+                    idx = len(calls)
+                    payload = [
+                        {
+                            "category_name": "分类" * 200,
+                            "title": f"题{idx}_" + ("很长标题" * 200),
+                            "answer_md": f"答案{idx}",
+                        }
+                    ]
+                    return SimpleNamespace(
+                        choices=[SimpleNamespace(message=SimpleNamespace(content=json.dumps(payload, ensure_ascii=False)))]
+                    )
+            self.chat = SimpleNamespace(completions=Completions())
+
+        async def close(self) -> None:
+            pass
+
+    monkeypatch.setattr(settings, "llm_base_url", "http://fake-llm")
+    monkeypatch.setattr(settings, "llm_api_key", "fake-key")
+    monkeypatch.setattr(settings, "llm_model", "fake-model")
+    monkeypatch.setattr(llm_parser, "AsyncOpenAI", FakeChunkClient)
+
+    big_text = "\n\n".join(f"Q: 问题{i}\nA: " + ("内容" * 800) for i in range(6))
+    items = await llm_parser.parse_all_pasted_text(big_text)
+    assert len(calls) >= 2
+    assert len(items) == len(calls)
+    assert all(len(item.category_name) <= 255 and len(item.title) <= 500 for item in items)

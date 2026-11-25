@@ -26,6 +26,7 @@ class UserQuestion(Base):
     sort_order: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
     source_public_id: Mapped[int | None] = mapped_column(ForeignKey("public_questions.id", ondelete="SET NULL"), nullable=True)
     source_version: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    is_customized: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now())
 

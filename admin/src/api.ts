@@ -1,17 +1,65 @@
 const API_BASE = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.replace(/\/$/, '') ?? `http://${window.location.hostname}:8000`;
+const AUTH_STORAGE_KEY = 'interview_prep_admin_auth';
+
+type StoredAuth = { token: string; expiresAt: string };
+
+export function saveAuthToken(token: string, expiresAt: string) {
+  try {
+    localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify({ token, expiresAt }));
+  } catch { /* 无痕模式或存储受限时降级为仅 Cookie */ }
+}
+
+export function clearAuthToken() {
+  try {
+    localStorage.removeItem(AUTH_STORAGE_KEY);
+  } catch { /* ignore */ }
+}
+
+export function getAuthToken(): string | null {
+  try {
+    const raw = localStorage.getItem(AUTH_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<StoredAuth>;
+    if (!parsed.token || !parsed.expiresAt) {
+      clearAuthToken();
+      return null;
+    }
+    const expiresMs = Date.parse(parsed.expiresAt);
+    if (!Number.isFinite(expiresMs) || Date.now() >= expiresMs) {
+      clearAuthToken();
+      return null;
+    }
+    return parsed.token;
+  } catch {
+    clearAuthToken();
+    return null;
+  }
+}
 
 type ApiError = Error & { status?: number; detail?: string };
 
+let onUnauthorized: (() => void) | null = null;
+export function setUnauthorizedHandler(handler: () => void) { onUnauthorized = handler; }
+
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const token = getAuthToken();
   let response: Response;
   try {
     response = await fetch(`${API_BASE}${path}`, {
       ...init,
       credentials: 'include',
-      headers: { ...(init.body ? { 'Content-Type': 'application/json' } : {}), ...init.headers },
+      headers: {
+        ...(init.body ? { 'Content-Type': 'application/json' } : {}),
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...init.headers,
+      },
     });
   } catch {
     throw new Error(`无法连接 API（${API_BASE}）。请确认后端正在运行。`);
+  }
+  if (response.status === 401 && !path.startsWith('/api/auth/login')) {
+    clearAuthToken();
+    onUnauthorized?.();
   }
   if (response.status === 204) return undefined as T;
   const body = await response.json().catch(() => null);
@@ -26,6 +74,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 }
 
 export type AdminUser = { id: number; username: string; role: 'admin' | 'user'; is_active: boolean };
+export type LoginResult = AdminUser & { access_token: string; token_type: string; expires_at: string };
 export type CreatedUser = AdminUser & { initial_password: string };
 export type Category = { id: number; name: string; sort_order: number };
 export type Question = { id: number; category_id: number; title: string; answer_md: string; sort_order: number; version: number };
@@ -40,8 +89,15 @@ export type ReviewRequest = {
 export type PublicQuestionDetail = { id: number; title: string; sort_order: number; answer_md: string; category_id: number; category_name: string };
 
 export const api = {
-  login: (username: string, password: string) => request<AdminUser>('/api/auth/login', { method: 'POST', body: JSON.stringify({ username, password }) }),
-  logout: () => request<void>('/api/auth/logout', { method: 'POST' }),
+  login: async (username: string, password: string): Promise<AdminUser> => {
+    const result = await request<LoginResult>('/api/auth/login', { method: 'POST', body: JSON.stringify({ username, password }) });
+    if (result.access_token && result.expires_at) saveAuthToken(result.access_token, result.expires_at);
+    return { id: result.id, username: result.username, role: result.role, is_active: result.is_active };
+  },
+  logout: async () => {
+    try { await request<void>('/api/auth/logout', { method: 'POST' }); }
+    finally { clearAuthToken(); }
+  },
   me: () => request<AdminUser>('/api/auth/me'),
   users: () => request<AdminUser[]>('/api/admin/users'),
   createUser: (username: string) => request<CreatedUser>('/api/admin/users', { method: 'POST', body: JSON.stringify({ username }) }),

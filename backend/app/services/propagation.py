@@ -6,11 +6,14 @@ from app.models.user_bank import UserQuestion
 
 
 async def on_public_question_updated(db: AsyncSession, question: PublicQuestion) -> None:
-    """公共题内容更新时，在同一事务中同步所有关联的个人副本。"""
+    """公共题内容更新时，在同一事务中同步所有未被用户自定义修改过的个人副本。"""
     question.version += 1
     await db.execute(
         update(UserQuestion)
-        .where(UserQuestion.source_public_id == question.id)
+        .where(
+            UserQuestion.source_public_id == question.id,
+            UserQuestion.is_customized.is_(False),
+        )
         .values(
             title=question.title,
             answer_md=question.answer_md,

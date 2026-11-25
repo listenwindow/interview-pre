@@ -389,3 +389,11 @@ button { cursor: pointer; }
 .confirm-text { margin: 0; font-size: 14px; line-height: 1.7; color: #3c4a42; }
 .danger-button { display: inline-flex; align-items: center; gap: 7px; padding: 10px 18px; border: none; border-radius: 10px; background: #b3402f; color: #fff; font-size: 14px; font-weight: 600; cursor: pointer; transition: background .15s ease; }
 .danger-button:hover { background: #9c3526; }
+
+.update-badge { display: inline-flex; padding: 2px 8px; border-radius: 8px; color: #937443; background: #fcf6e8; font-size: 11px; }
+.update-banner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin: 0 0 14px; padding: 11px 14px; border: 1px solid #ece0c4; border-radius: 10px; color: #7a6035; background: #fdf9ef; font-size: 12px; line-height: 1.6; }
+.update-banner-text { display: flex; align-items: center; gap: 8px; }
+.update-banner-text svg { flex: none; color: #a98642; }
+.update-banner-actions { display: flex; gap: 8px; flex: none; }
+.update-banner-actions .primary-button { min-height: 32px; padding: 0 12px; font-size: 11px; }
+.update-banner-actions .outline-button { padding: 6px 10px; font-size: 11px; }

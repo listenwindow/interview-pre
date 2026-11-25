@@ -112,3 +112,40 @@ async def test_init_admin_is_idempotent(auth_context, monkeypatch) -> None:
     async with sessions() as db:
         user = await db.scalar(select(User).where(User.username == username))
         assert user is not None and user.role == "admin"
+
+
+@pytest.mark.asyncio
+async def test_login_returns_bearer_token_and_change_password_invalidates_old_sessions(auth_context) -> None:
+    client, _, username = auth_context
+    login = await client.post("/api/auth/login", json={"username": username, "password": "old-password"})
+    assert login.status_code == 200
+    body = login.json()
+    token = body["access_token"]
+    assert body["token_type"] == "bearer"
+    assert token and body["expires_at"]
+    old_cookie = client.cookies.get("access_token")
+    assert old_cookie == token
+
+    # 清除 Cookie 后仅凭 Authorization Bearer 凭证依然可以直接访问受保护接口
+    client.cookies.clear()
+    me_with_bearer = await client.get("/api/auth/me", headers={"Authorization": f"Bearer {token}"})
+    assert me_with_bearer.status_code == 200 and me_with_bearer.json()["username"] == username
+
+    # 修改密码后，旧 Cookie 和旧 Bearer token 必须立即失效
+    changed = await client.post(
+        "/api/auth/change-password",
+        json={"old_password": "old-password", "new_password": "new-password-123"},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert changed.status_code == 204
+    assert (await client.get("/api/auth/me", headers={"Authorization": f"Bearer {token}"})).status_code == 401
+    client.cookies.set("access_token", old_cookie)
+    assert (await client.get("/api/auth/me")).status_code == 401
+
+    # 重新登录后获得的新 token 正常生效
+    client.cookies.clear()
+    relogin = await client.post("/api/auth/login", json={"username": username, "password": "new-password-123"})
+    assert relogin.status_code == 200
+    new_token = relogin.json()["access_token"]
+    client.cookies.clear()
+    assert (await client.get("/api/auth/me", headers={"Authorization": f"Bearer {new_token}"})).status_code == 200

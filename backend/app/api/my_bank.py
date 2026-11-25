@@ -51,6 +51,8 @@ class QuestionResponse(BaseModel):
     sort_order: int
     source_public_id: int | None
     source_version: int | None
+    is_customized: bool = False
+    public_version: int | None = None
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -91,6 +93,24 @@ async def _owned_question(db: AsyncSession, user_id: int, question_id: int) -> U
     if question is None:
         raise _not_found()
     return question
+
+
+async def _serialize_questions(db: AsyncSession, questions: list[UserQuestion]) -> list[QuestionResponse]:
+    source_ids = {question.source_public_id for question in questions if question.source_public_id is not None}
+    public_versions: dict[int, int] = {}
+    if source_ids:
+        rows = await db.execute(select(PublicQuestion.id, PublicQuestion.version).where(PublicQuestion.id.in_(source_ids)))
+        public_versions = {public_id: version for public_id, version in rows.all()}
+    return [
+        QuestionResponse.model_validate(question).model_copy(
+            update={
+                "public_version": public_versions.get(question.source_public_id)
+                if question.source_public_id is not None
+                else None
+            }
+        )
+        for question in questions
+    ]
 
 
 @router.get("/categories", response_model=list[CategoryResponse])
@@ -153,42 +173,65 @@ async def delete_category(
 @router.get("/questions", response_model=list[QuestionResponse])
 async def list_questions(
     user: Annotated[User, Depends(get_current_user)], db: Annotated[AsyncSession, Depends(get_db)], category_id: int | None = None
-) -> list[UserQuestion]:
+) -> list[QuestionResponse]:
     query = select(UserQuestion).where(UserQuestion.owner_id == user.id).order_by(UserQuestion.sort_order, UserQuestion.id)
     if category_id is not None:
         await _owned_category(db, user.id, category_id)
         query = query.where(UserQuestion.category_id == category_id)
-    return list((await db.scalars(query)).all())
+    questions = list((await db.scalars(query)).all())
+    return await _serialize_questions(db, questions)
 
 
 @router.post("/questions", response_model=QuestionResponse, status_code=status.HTTP_201_CREATED)
 async def create_question(
     data: QuestionCreate, user: Annotated[User, Depends(get_current_user)], db: Annotated[AsyncSession, Depends(get_db)]
-) -> UserQuestion:
+) -> QuestionResponse:
     await _owned_category(db, user.id, data.category_id)
     order = await db.scalar(select(func.coalesce(func.max(UserQuestion.sort_order), -1) + 1).where(UserQuestion.owner_id == user.id, UserQuestion.category_id == data.category_id))
     question = UserQuestion(owner_id=user.id, category_id=data.category_id, title=data.title.strip(), answer_md=data.answer_md, sort_order=order if order is not None else 0)
     db.add(question)
     await db.commit()
     await db.refresh(question)
-    return question
+    return (await _serialize_questions(db, [question]))[0]
 
 
 @router.patch("/questions/{question_id}", response_model=QuestionResponse)
 async def update_question(
     question_id: int, data: QuestionUpdate, user: Annotated[User, Depends(get_current_user)], db: Annotated[AsyncSession, Depends(get_db)]
-) -> UserQuestion:
+) -> QuestionResponse:
     question = await _owned_question(db, user.id, question_id)
     await _owned_category(db, user.id, data.category_id)
     if question.category_id != data.category_id:
         order = await db.scalar(select(func.coalesce(func.max(UserQuestion.sort_order), -1) + 1).where(UserQuestion.owner_id == user.id, UserQuestion.category_id == data.category_id))
         question.sort_order = order if order is not None else 0
+    new_title = data.title.strip()
+    if question.source_public_id is not None and (new_title != question.title or data.answer_md != question.answer_md):
+        question.is_customized = True
     question.category_id = data.category_id
-    question.title = data.title.strip()
+    question.title = new_title
     question.answer_md = data.answer_md
     await db.commit()
     await db.refresh(question)
-    return question
+    return (await _serialize_questions(db, [question]))[0]
+
+
+@router.post("/questions/{question_id}/sync", response_model=QuestionResponse)
+async def sync_question_from_public(
+    question_id: int, user: Annotated[User, Depends(get_current_user)], db: Annotated[AsyncSession, Depends(get_db)]
+) -> QuestionResponse:
+    question = await _owned_question(db, user.id, question_id)
+    if question.source_public_id is None:
+        raise HTTPException(400, "该题目不是公共题库副本")
+    public_question = await db.get(PublicQuestion, question.source_public_id)
+    if public_question is None:
+        raise HTTPException(404, "原公共题目已不存在")
+    question.title = public_question.title
+    question.answer_md = public_question.answer_md
+    question.source_version = public_question.version
+    question.is_customized = False
+    await db.commit()
+    await db.refresh(question)
+    return (await _serialize_questions(db, [question]))[0]
 
 
 @router.delete("/questions/{question_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -227,7 +270,8 @@ async def reorder_questions(
         raise HTTPException(400, "排序列表必须包含该分类下当前用户的全部题目")
     await db.execute(update(UserQuestion), [{"id": item_id, "sort_order": index} for index, item_id in enumerate(data.ids)])
     await db.commit()
-    return list((await db.scalars(select(UserQuestion).where(UserQuestion.owner_id == user.id, UserQuestion.category_id == category_id).order_by(UserQuestion.sort_order, UserQuestion.id))).all())
+    questions = list((await db.scalars(select(UserQuestion).where(UserQuestion.owner_id == user.id, UserQuestion.category_id == category_id).order_by(UserQuestion.sort_order, UserQuestion.id))).all())
+    return await _serialize_questions(db, questions)
 
 
 @router.post("/questions/import", response_model=ImportQuestionsResponse)
@@ -277,7 +321,7 @@ async def import_public_questions(
     for item in imported:
         await db.refresh(item)
     return ImportQuestionsResponse(
-        imported=[QuestionResponse.model_validate(item) for item in imported],
+        imported=await _serialize_questions(db, imported),
         skipped_public_question_ids=skipped,
         target_category_id=target.id,
     )

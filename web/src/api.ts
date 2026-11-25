@@ -1,4 +1,40 @@
 const API_BASE = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.replace(/\/$/, '') ?? `http://${window.location.hostname}:8000`;
+const AUTH_STORAGE_KEY = 'interview_prep_web_auth';
+
+type StoredAuth = { token: string; expiresAt: string };
+
+export function saveAuthToken(token: string, expiresAt: string) {
+  try {
+    localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify({ token, expiresAt }));
+  } catch { /* 无痕模式或存储受限时降级为仅 Cookie */ }
+}
+
+export function clearAuthToken() {
+  try {
+    localStorage.removeItem(AUTH_STORAGE_KEY);
+  } catch { /* ignore */ }
+}
+
+export function getAuthToken(): string | null {
+  try {
+    const raw = localStorage.getItem(AUTH_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<StoredAuth>;
+    if (!parsed.token || !parsed.expiresAt) {
+      clearAuthToken();
+      return null;
+    }
+    const expiresMs = Date.parse(parsed.expiresAt);
+    if (!Number.isFinite(expiresMs) || Date.now() >= expiresMs) {
+      clearAuthToken();
+      return null;
+    }
+    return parsed.token;
+  } catch {
+    clearAuthToken();
+    return null;
+  }
+}
 
 export type ApiError = Error & { status?: number };
 
@@ -6,17 +42,25 @@ let onUnauthorized: (() => void) | null = null;
 export function setUnauthorizedHandler(handler: () => void) { onUnauthorized = handler; }
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const token = getAuthToken();
   let response: Response;
   try {
     response = await fetch(`${API_BASE}${path}`, {
       ...init,
       credentials: 'include',
-      headers: { ...(init.body ? { 'Content-Type': 'application/json' } : {}), ...init.headers },
+      headers: {
+        ...(init.body ? { 'Content-Type': 'application/json' } : {}),
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...init.headers,
+      },
     });
   } catch {
     throw new Error(`无法连接 API（${API_BASE}）。请确认后端正在运行。`);
   }
-  if (response.status === 401 && !path.startsWith('/api/auth/login')) onUnauthorized?.();
+  if (response.status === 401 && !path.startsWith('/api/auth/login')) {
+    clearAuthToken();
+    onUnauthorized?.();
+  }
   if (response.status === 204) return undefined as T;
   const body = await response.json().catch(() => null);
   if (!response.ok) {
@@ -29,18 +73,36 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 }
 
 export type Me = { id: number; username: string; role: 'admin' | 'user'; is_active: boolean };
+export type LoginResult = Me & { access_token: string; token_type: string; expires_at: string };
 export type PublicCategory = { id: number; name: string; sort_order: number };
 export type PublicBrief = { id: number; title: string; sort_order: number };
 export type PublicDetail = PublicBrief & { answer_md: string; category_id: number; category_name: string };
 export type MyCategory = { id: number; name: string; sort_order: number; name_exists: boolean };
-export type MyQuestion = { id: number; category_id: number; title: string; answer_md: string; sort_order: number; source_public_id: number | null; source_version: number | null };
+export type MyQuestion = {
+  id: number;
+  category_id: number;
+  title: string;
+  answer_md: string;
+  sort_order: number;
+  source_public_id: number | null;
+  source_version: number | null;
+  is_customized: boolean;
+  public_version: number | null;
+};
 export type Star = { id: number; user_question_id: number; title: string; answer_md: string; category_id: number; category_name: string; sort_order: number; source_public_id: number | null; source_version: number | null };
 export type Review = { id: number; type: 'new_question' | 'edit_question'; target_question_id: number | null; suggested_category_id: number | null; proposed_title: string; proposed_answer_md: string; reason: string; status: 'pending' | 'approved' | 'rejected'; admin_note: string | null; created_at: string; reviewed_at: string | null };
 export type ImportResult = { imported: MyQuestion[]; skipped_public_question_ids: number[]; target_category_id: number };
 
 export const api = {
-  login: (username: string, password: string) => request<Me>('/api/auth/login', { method: 'POST', body: JSON.stringify({ username, password }) }),
-  logout: () => request<void>('/api/auth/logout', { method: 'POST' }),
+  login: async (username: string, password: string): Promise<Me> => {
+    const result = await request<LoginResult>('/api/auth/login', { method: 'POST', body: JSON.stringify({ username, password }) });
+    if (result.access_token && result.expires_at) saveAuthToken(result.access_token, result.expires_at);
+    return { id: result.id, username: result.username, role: result.role, is_active: result.is_active };
+  },
+  logout: async () => {
+    try { await request<void>('/api/auth/logout', { method: 'POST' }); }
+    finally { clearAuthToken(); }
+  },
   me: () => request<Me>('/api/auth/me'),
 
   publicCategories: () => request<PublicCategory[]>('/api/public/categories'),
@@ -54,6 +116,7 @@ export const api = {
   myQuestions: (categoryId?: number) => request<MyQuestion[]>(`/api/my/questions${categoryId == null ? '' : `?category_id=${categoryId}`}`),
   createMyQuestion: (body: { category_id: number; title: string; answer_md: string }) => request<MyQuestion>('/api/my/questions', { method: 'POST', body: JSON.stringify(body) }),
   updateMyQuestion: (id: number, body: { category_id: number; title: string; answer_md: string }) => request<MyQuestion>(`/api/my/questions/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
+  syncMyQuestion: (id: number) => request<MyQuestion>(`/api/my/questions/${id}/sync`, { method: 'POST' }),
   deleteMyQuestion: (id: number) => request<void>(`/api/my/questions/${id}`, { method: 'DELETE' }),
   importQuestions: (publicQuestionIds: number[], targetCategoryId?: number | null) => request<ImportResult>('/api/my/questions/import', { method: 'POST', body: JSON.stringify({ public_question_ids: publicQuestionIds, target_category_id: targetCategoryId ?? null }) }),
 

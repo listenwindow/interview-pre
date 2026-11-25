@@ -85,6 +85,7 @@ async def reset_password(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
     initial_password = secrets.token_urlsafe(12)
     user.password_hash = hash_password(initial_password)
+    user.token_version += 1
     await db.commit()
     return PasswordReset(user_id=user.id, username=user.username, initial_password=initial_password)
 
@@ -100,6 +101,7 @@ async def set_password(
     if user is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
     user.password_hash = hash_password(data.new_password)
+    user.token_version += 1
     await db.commit()
 
 

@@ -7,7 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user, unauthorized
 from app.core.config import settings
-from app.core.security import create_access_token, hash_password, verify_password
+from app.core.security import create_access_token_with_expiry, hash_password, verify_password
 from app.db.session import get_db
 from app.models.user import User
 
@@ -33,21 +33,35 @@ class UserResponse(BaseModel):
     model_config = {"from_attributes": True}
 
 
-@router.post("/login", response_model=UserResponse)
-async def login(data: LoginRequest, response: Response, db: Annotated[AsyncSession, Depends(get_db)]) -> User:
+class LoginResponse(UserResponse):
+    access_token: str
+    token_type: str = "bearer"
+    expires_at: str
+
+
+@router.post("/login", response_model=LoginResponse)
+async def login(data: LoginRequest, response: Response, db: Annotated[AsyncSession, Depends(get_db)]) -> LoginResponse:
     user = await db.scalar(select(User).where(User.username == data.username))
     if user is None or not user.is_active or not verify_password(data.password, user.password_hash):
         raise unauthorized()
+    token, expires_at = create_access_token_with_expiry(user.id, user.token_version)
     response.set_cookie(
         "access_token",
-        create_access_token(user.id),
+        token,
         httponly=True,
         secure=settings.cookie_secure,
         samesite="lax",
         max_age=settings.jwt_expire_minutes * 60,
         path="/",
     )
-    return user
+    return LoginResponse(
+        id=user.id,
+        username=user.username,
+        role=user.role,
+        is_active=user.is_active,
+        access_token=token,
+        expires_at=expires_at.isoformat(),
+    )
 
 
 @router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
@@ -63,10 +77,13 @@ async def me(current_user: Annotated[User, Depends(get_current_user)]) -> User:
 @router.post("/change-password", status_code=status.HTTP_204_NO_CONTENT)
 async def change_password(
     data: PasswordChange,
+    response: Response,
     current_user: Annotated[User, Depends(get_current_user)],
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> None:
     if not verify_password(data.old_password, current_user.password_hash):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Current password is incorrect")
     current_user.password_hash = hash_password(data.new_password)
+    current_user.token_version += 1
     await db.commit()
+    response.delete_cookie("access_token", path="/", secure=settings.cookie_secure, httponly=True, samesite="lax")

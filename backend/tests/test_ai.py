@@ -171,3 +171,66 @@ async def test_ai_chat_upstream_error_yields_error_event(ai_context, monkeypatch
     assert "error" in json.loads(events[-1])
     messages = (await client.get(f"/api/ai/conversations/{question_id}/messages")).json()
     assert [(m["role"]) for m in messages] == ["user"]
+
+
+@pytest.mark.asyncio
+async def test_ai_chat_handles_empty_choices_and_sanitizes_history_window(ai_context, monkeypatch) -> None:
+    client, sessions, user_a, _ = ai_context
+    await login(client, user_a)
+    question_id = await make_question(client)
+
+    class StreamWithEmptyChoices:
+        def __aiter__(self):
+            async def gen():
+                yield SimpleNamespace(choices=[])
+                yield SimpleNamespace(choices=[SimpleNamespace(delta=SimpleNamespace(content=None))])
+                yield SimpleNamespace(choices=[SimpleNamespace(delta=SimpleNamespace(content="稳定回复"))])
+                yield SimpleNamespace(choices=[])
+            return gen()
+
+    calls: list[dict] = []
+
+    class RobustFakeClient:
+        def __init__(self) -> None:
+            class Completions:
+                async def create(self, **kwargs):
+                    calls.append(kwargs)
+                    return StreamWithEmptyChoices()
+            self.chat = SimpleNamespace(completions=Completions())
+
+        async def close(self) -> None:
+            pass
+
+    monkeypatch.setattr(settings, "llm_base_url", "http://fake-llm")
+    monkeypatch.setattr(settings, "llm_api_key", "fake-key")
+    monkeypatch.setattr(settings, "llm_model", "fake-model")
+    monkeypatch.setattr("app.api.ai.AsyncOpenAI", lambda **kwargs: RobustFakeClient())
+    monkeypatch.setattr("app.api.ai.SessionLocal", sessions)
+
+    # 先写入 12 轮历史（24 条）+ 1 条上次失败残留的未回复 user 消息
+    from app.models.ai import AiConversation, AiMessage
+    from sqlalchemy import select
+
+    async with sessions() as db:
+        owner = await db.scalar(select(User).where(User.username == user_a))
+        conv = AiConversation(user_id=owner.id, user_question_id=question_id)
+        db.add(conv)
+        await db.flush()
+        for i in range(12):
+            db.add(AiMessage(conversation_id=conv.id, role="user", content=f"q{i}"))
+            db.add(AiMessage(conversation_id=conv.id, role="assistant", content=f"a{i}"))
+        db.add(AiMessage(conversation_id=conv.id, role="user", content="orphan-failed-q"))
+        await db.commit()
+
+    response = await client.post("/api/ai/chat", json={"user_question_id": question_id, "message": "最新提问"})
+    assert response.status_code == 200
+    events = [line.removeprefix("data: ") for line in response.text.splitlines() if line.startswith("data: ")]
+    assert json.loads(events[0]) == {"delta": "稳定回复"}
+    assert events[-1] == "[DONE]"
+
+    sent = calls[-1]["messages"]
+    # 1 条 system + 最多 20 条裁剪历史 + 1 条最新 user = 22 条，且不包含尾部残留的 orphan-failed-q
+    assert len(sent) == 22
+    assert sent[1]["role"] == "user" and sent[1]["content"] == "q2"
+    assert sent[-2]["role"] == "assistant" and sent[-2]["content"] == "a11"
+    assert sent[-1] == {"role": "user", "content": "最新提问"}
