@@ -1,4 +1,4 @@
 @echo off
-powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0push-setup.ps1"
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0_internal\push-setup.ps1"
 echo.
 pause

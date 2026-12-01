@@ -40,7 +40,7 @@ if ($localCode -ne 200) {
     Write-Host '处置: 重开隧道会换新网址（watchdog 也会在几分钟内自动处理）。'
     $ans = Read-Host '现在立即强制重开? 输 y 回车, 其他键退出'
     if ($ans -eq 'y' -or $ans -eq 'Y') {
-        & (Join-Path $PSScriptRoot 'restart-tunnels.bat')
+        & (Join-Path (Split-Path $PSScriptRoot -Parent) 'restart-tunnels.bat')
     }
 } else {
     Write-Host '结论: 环境正常。若浏览器仍报错 = 缓存或旧网址:' -ForegroundColor Green

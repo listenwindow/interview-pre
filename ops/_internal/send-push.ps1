@@ -14,7 +14,7 @@ function LogPush($msg) {
 }
 
 try {
-    $keyFile = Join-Path $PSScriptRoot 'push.key'
+    $keyFile = Join-Path (Split-Path $PSScriptRoot -Parent) 'push.key'
     if (-not (Test-Path $keyFile)) { LogPush '未配置 push.key，跳过推送'; exit 0 }
     $key = ((Get-Content -Raw $keyFile) -replace '\s', '')
     if (-not $key) { LogPush 'push.key 为空，跳过推送'; exit 0 }

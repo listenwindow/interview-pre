@@ -1,7 +1,7 @@
 ﻿$ErrorActionPreference = 'Stop'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
-$keyFile = Join-Path $PSScriptRoot 'push.key'
+$keyFile = Join-Path (Split-Path $PSScriptRoot -Parent) 'push.key'
 
 Write-Host '=== 配置微信推送（Server酱） ==='
 Write-Host '1. 手机微信扫码登录  https://sct.ftqq.com'
