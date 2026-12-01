@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { KeyRound, Plus, RefreshCw, ShieldCheck, UserCog } from 'lucide-react';
+import { KeyRound, Plus, RefreshCw, ShieldCheck, Trash2, UserCog } from 'lucide-react';
 import { api, errorMessage, type AdminUser } from '../api';
 import {
   CredentialModal,
@@ -24,6 +24,7 @@ export function UsersPage({ currentUser }: { currentUser: AdminUser }) {
   const [filter, setFilter] = useState('all');
   const [passwordTarget, setPasswordTarget] = useState<AdminUser | null>(null);
   const [newPassword, setNewPassword] = useState('');
+  const [deleteTarget, setDeleteTarget] = useState<AdminUser | null>(null);
 
   const load = async () => {
     setLoading(true);
@@ -111,12 +112,29 @@ export function UsersPage({ currentUser }: { currentUser: AdminUser }) {
     }
   };
 
+  const confirmDelete = async () => {
+    if (!deleteTarget) return;
+    setBusy(true);
+    setError('');
+    try {
+      await api.deleteUser(deleteTarget.id);
+      setNotice(`账号 ${deleteTarget.username} 已永久删除。`);
+      setDeleteTarget(null);
+      await load();
+    } catch (err) {
+      setError(errorMessage(err));
+      setDeleteTarget(null);
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <div className="page">
       <PageHeading
         eyebrow="ACCOUNT DIRECTORY"
         title="用户管理"
-        subtitle="创建普通用户、修改或重置密码、停用不再使用的账号。"
+        subtitle="创建普通用户、修改或重置密码、停用或删除不再使用的账号。"
         action={
           <button className="button primary" onClick={() => setCreateOpen(true)}>
             <Plus size={16} /> 创建用户
@@ -214,6 +232,20 @@ export function UsersPage({ currentUser }: { currentUser: AdminUser }) {
                         >
                           {user.is_active ? '停用' : '启用'}
                         </button>
+                        <button
+                          className="button tiny danger-outline"
+                          disabled={busy || user.id === currentUser.id || user.role === 'admin'}
+                          title={
+                            user.id === currentUser.id
+                              ? '不能删除当前登录的管理员账号'
+                              : user.role === 'admin'
+                                ? '不能删除管理员账号'
+                                : '永久删除该账号及其私有数据'
+                          }
+                          onClick={() => setDeleteTarget(user)}
+                        >
+                          <Trash2 size={13} /> 删除
+                        </button>
                       </div>
                     </td>
                   </tr>
@@ -302,6 +334,35 @@ export function UsersPage({ currentUser }: { currentUser: AdminUser }) {
               </button>
             </div>
           </form>
+        </Modal>
+      )}
+
+      {deleteTarget && (
+        <Modal title={`删除账号 · ${deleteTarget.username}`} onClose={() => setDeleteTarget(null)}>
+          <div className="modal-form">
+            <p className="form-note">
+              确定永久删除用户「<b>{deleteTarget.username}</b>
+              」？该用户的个人分类、个人题库、收藏、AI 对话与投稿记录将被一并删除，此操作不可恢复。
+            </p>
+            <div className="modal-actions">
+              <button
+                type="button"
+                className="button secondary"
+                disabled={busy}
+                onClick={() => setDeleteTarget(null)}
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                className="button danger-outline"
+                disabled={busy}
+                onClick={() => void confirmDelete()}
+              >
+                <Trash2 size={14} /> {busy ? '删除中…' : '确认删除'}
+              </button>
+            </div>
+          </div>
         </Modal>
       )}
     </div>

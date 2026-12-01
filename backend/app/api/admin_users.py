@@ -4,14 +4,17 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import select
+from sqlalchemy import delete, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import require_admin
 from app.core.security import hash_password
 from app.db.session import get_db
+from app.models.ai import AiConversation
+from app.models.review import ReviewRequest
 from app.models.user import User
+from app.models.user_bank import StarredQuestion, UserCategory, UserQuestion
 
 router = APIRouter(prefix="/api/admin/users", tags=["admin-users"])
 
@@ -111,13 +114,40 @@ async def set_password(
 async def update_user(
     user_id: int,
     data: UserUpdate,
-    _admin: Annotated[User, Depends(require_admin)],
+    admin: Annotated[User, Depends(require_admin)],
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> User:
     user = await db.get(User, user_id)
     if user is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+    if user.id == admin.id and not data.is_active:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="不能停用当前登录的管理员账号")
     user.is_active = data.is_active
     await db.commit()
     await db.refresh(user)
     return user
+
+
+@router.delete("/{user_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_user(
+    user_id: int,
+    admin: Annotated[User, Depends(require_admin)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> None:
+    user = await db.get(User, user_id)
+    if user is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+    if user.id == admin.id:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="不能删除当前登录的管理员账号")
+    if user.role == "admin":
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="不能删除管理员账号")
+
+    # 按外键依赖顺序清理该用户的关联私有数据，公共题库内容不受影响。
+    await db.execute(update(ReviewRequest).where(ReviewRequest.reviewer_id == user_id).values(reviewer_id=None))
+    await db.execute(delete(ReviewRequest).where(ReviewRequest.user_id == user_id))
+    await db.execute(delete(AiConversation).where(AiConversation.user_id == user_id))
+    await db.execute(delete(StarredQuestion).where(StarredQuestion.owner_id == user_id))
+    await db.execute(delete(UserQuestion).where(UserQuestion.owner_id == user_id))
+    await db.execute(delete(UserCategory).where(UserCategory.owner_id == user_id))
+    await db.delete(user)
+    await db.commit()

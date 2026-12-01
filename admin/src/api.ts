@@ -189,6 +189,7 @@ export const api = {
       method: 'PATCH',
       body: JSON.stringify({ is_active }),
     }),
+  deleteUser: (id: number) => request<void>(`/api/admin/users/${id}`, { method: 'DELETE' }),
   categories: () => request<Category[]>('/api/admin/categories'),
   createCategory: (name: string) =>
     request<Category>('/api/admin/categories', { method: 'POST', body: JSON.stringify({ name }) }),

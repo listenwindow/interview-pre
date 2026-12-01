@@ -152,3 +152,68 @@ async def test_reset_and_set_password_invalidate_existing_user_sessions(admin_cl
     assert set_pw.status_code == 204
     client.cookies.clear()
     assert (await client.get("/api/auth/me", headers={"Authorization": f"Bearer {token2}"})).status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_admin_can_delete_regular_user_with_related_data_and_cannot_delete_admin(admin_client) -> None:
+    from app.models.ai import AiConversation, AiMessage
+    from app.models.public_bank import PublicCategory, PublicQuestion
+    from app.models.review import ReviewRequest
+    from app.models.user_bank import StarredQuestion, UserCategory, UserQuestion
+
+    client, sessions, admin_username, admin_token = admin_client
+    created = await client.post("/api/admin/users", json={"username": "to-be-deleted"})
+    assert created.status_code == 201
+    target_id = created.json()["id"]
+    init_password = created.json()["initial_password"]
+
+    # 为该用户准备全套关联私有数据：个人分类、个人题、收藏、AI 对话、投稿记录
+    async with sessions() as db:
+        admin_row = await db.scalar(select(User).where(User.username == admin_username))
+        assert admin_row is not None
+        pub_cat = PublicCategory(name=f"删人测试分类_{uuid.uuid4().hex[:6]}")
+        db.add(pub_cat)
+        await db.flush()
+        pub_q = PublicQuestion(category_id=pub_cat.id, title="公共题保留", answer_md="保留答案")
+        db.add(pub_q)
+        await db.flush()
+
+        u_cat = UserCategory(owner_id=target_id, name="用户分类")
+        db.add(u_cat)
+        await db.flush()
+        u_q = UserQuestion(owner_id=target_id, category_id=u_cat.id, title="用户题", answer_md="答案", source_public_id=pub_q.id, source_version=1)
+        db.add(u_q)
+        await db.flush()
+        db.add(StarredQuestion(owner_id=target_id, user_question_id=u_q.id))
+        conv = AiConversation(user_id=target_id, user_question_id=u_q.id)
+        db.add(conv)
+        await db.flush()
+        db.add(AiMessage(conversation_id=conv.id, role="user", content="hello"))
+        db.add(ReviewRequest(
+            user_id=target_id,
+            type="edit_question",
+            target_question_id=pub_q.id,
+            proposed_title="改",
+            proposed_answer_md="改答",
+            reason="理由",
+            status="pending",
+        ))
+        await db.commit()
+        admin_id = admin_row.id
+        pub_q_id = pub_q.id
+
+    # 不能删除当前登录管理员，也不能删除不存在的账号
+    assert (await client.delete(f"/api/admin/users/{admin_id}")).status_code == 400
+    assert (await client.delete("/api/admin/users/999999")).status_code == 404
+
+    # 正常删除普通用户（包含所有关联数据），不报外键冲突 500
+    deleted = await client.delete(f"/api/admin/users/{target_id}")
+    assert deleted.status_code == 204
+    assert all(u["id"] != target_id for u in (await client.get("/api/admin/users")).json())
+
+    # 删除后无法登录，且公共题不受影响
+    assert (await client.post("/api/auth/login", json={"username": "to-be-deleted", "password": init_password})).status_code == 401
+    client.cookies.set("access_token", admin_token)
+    async with sessions() as db:
+        assert await db.get(PublicQuestion, pub_q_id) is not None
+        assert await db.get(User, target_id) is None
