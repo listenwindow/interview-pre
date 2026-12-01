@@ -5,7 +5,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_current_user, unauthorized
+from app.api.deps import get_current_user
 from app.core.config import settings
 from app.core.security import create_access_token_with_expiry, hash_password, verify_password
 from app.db.session import get_db
@@ -42,8 +42,12 @@ class LoginResponse(UserResponse):
 @router.post("/login", response_model=LoginResponse)
 async def login(data: LoginRequest, response: Response, db: Annotated[AsyncSession, Depends(get_db)]) -> LoginResponse:
     user = await db.scalar(select(User).where(User.username == data.username))
-    if user is None or not user.is_active or not verify_password(data.password, user.password_hash):
-        raise unauthorized()
+    if user is None:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="账号不存在")
+    if not user.is_active:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="账号已被停用，请联系管理员")
+    if not verify_password(data.password, user.password_hash):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="密码错误")
     token, expires_at = create_access_token_with_expiry(user.id, user.token_version)
     response.set_cookie(
         "access_token",

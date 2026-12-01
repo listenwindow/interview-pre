@@ -58,12 +58,16 @@ async def test_login_and_me(auth_context) -> None:
 
 
 @pytest.mark.asyncio
-async def test_wrong_password_and_unknown_user_same_401(auth_context) -> None:
+async def test_login_failure_reasons_are_explicit(auth_context) -> None:
     client, _, username = auth_context
-    for name, password in [(username, "wrong-password"), ("missing", "old-password")]:
+    cases = [
+        (username, "wrong-password", "密码错误"),
+        ("missing", "old-password", "账号不存在"),
+    ]
+    for name, password, detail in cases:
         result = await client.post("/api/auth/login", json={"username": name, "password": password})
         assert result.status_code == 401
-        assert result.json() == {"detail": "Unauthorized"}
+        assert result.json() == {"detail": detail}
 
 
 @pytest.mark.asyncio
