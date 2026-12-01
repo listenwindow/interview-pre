@@ -51,7 +51,7 @@ async def test_admin_can_create_list_reset_and_disable_user(admin_client) -> Non
     client, sessions, _, admin_token = admin_client
     created = await client.post("/api/admin/users", json={"username": "managed-user"})
     assert created.status_code == 201
-    data = created.json()
+    data = created.api_data()
     assert data["role"] == "user"
     assert len(data["initial_password"]) >= 16
 
@@ -60,24 +60,24 @@ async def test_admin_can_create_list_reset_and_disable_user(admin_client) -> Non
 
     users = await client.get("/api/admin/users")
     assert users.status_code == 200
-    matched = next(user for user in users.json() if user["username"] == "managed-user")
+    matched = next(user for user in users.api_data() if user["username"] == "managed-user")
     assert matched["created_at"]
 
     reset = await client.post(f"/api/admin/users/{data['id']}/reset-password")
     assert reset.status_code == 200
-    assert reset.json()["initial_password"] != data["initial_password"]
+    assert reset.api_data()["initial_password"] != data["initial_password"]
     old_login = await client.post("/api/auth/login", json={"username": "managed-user", "password": data["initial_password"]})
     assert old_login.status_code == 401
-    new_login = await client.post("/api/auth/login", json={"username": "managed-user", "password": reset.json()["initial_password"]})
+    new_login = await client.post("/api/auth/login", json={"username": "managed-user", "password": reset.api_data()["initial_password"]})
     assert new_login.status_code == 200
     new_token = new_login.cookies.get("access_token")
     assert new_token
     client.cookies.set("access_token", admin_token)
 
     disable = await client.patch(f"/api/admin/users/{data['id']}", json={"is_active": False})
-    assert disable.status_code == 200 and disable.json()["is_active"] is False
+    assert disable.status_code == 200 and disable.api_data()["is_active"] is False
     assert (await client.get("/api/auth/me", cookies={"access_token": new_token})).status_code == 401
-    assert (await client.post("/api/auth/login", json={"username": "managed-user", "password": reset.json()["initial_password"]})).status_code == 401
+    assert (await client.post("/api/auth/login", json={"username": "managed-user", "password": reset.api_data()["initial_password"]})).status_code == 401
 
 
 @pytest.mark.asyncio
@@ -85,8 +85,8 @@ async def test_admin_can_set_custom_password(admin_client) -> None:
     client, _, _, _ = admin_client
     created = await client.post("/api/admin/users", json={"username": "pw-user"})
     assert created.status_code == 201
-    user_id = created.json()["id"]
-    old_password = created.json()["initial_password"]
+    user_id = created.api_data()["id"]
+    old_password = created.api_data()["initial_password"]
 
     too_short = await client.patch(f"/api/admin/users/{user_id}/password", json={"new_password": "short"})
     assert too_short.status_code == 422
@@ -125,14 +125,14 @@ async def test_reset_and_set_password_invalidate_existing_user_sessions(admin_cl
     client, _, _, admin_token = admin_client
     created = await client.post("/api/admin/users", json={"username": "session-user"})
     assert created.status_code == 201
-    user_id = created.json()["id"]
-    init_password = created.json()["initial_password"]
+    user_id = created.api_data()["id"]
+    init_password = created.api_data()["initial_password"]
 
     # 用户登录并拿到 Cookie 与 Bearer Token
     client.cookies.clear()
     login1 = await client.post("/api/auth/login", json={"username": "session-user", "password": init_password})
     assert login1.status_code == 200
-    token1 = login1.json()["access_token"]
+    token1 = login1.api_data()["access_token"]
     client.cookies.clear()
     assert (await client.get("/api/auth/me", headers={"Authorization": f"Bearer {token1}"})).status_code == 200
 
@@ -144,9 +144,9 @@ async def test_reset_and_set_password_invalidate_existing_user_sessions(admin_cl
     assert (await client.get("/api/auth/me", headers={"Authorization": f"Bearer {token1}"})).status_code == 401
 
     # 用户使用重置后密码登录，随后管理员直接设置新密码，旧会话再次立即失效
-    login2 = await client.post("/api/auth/login", json={"username": "session-user", "password": reset.json()["initial_password"]})
+    login2 = await client.post("/api/auth/login", json={"username": "session-user", "password": reset.api_data()["initial_password"]})
     assert login2.status_code == 200
-    token2 = login2.json()["access_token"]
+    token2 = login2.api_data()["access_token"]
     client.cookies.set("access_token", admin_token)
     set_pw = await client.patch(f"/api/admin/users/{user_id}/password", json={"new_password": "admin-set-pass-9"})
     assert set_pw.status_code == 204
@@ -164,8 +164,8 @@ async def test_admin_can_delete_regular_user_with_related_data_and_cannot_delete
     client, sessions, admin_username, admin_token = admin_client
     created = await client.post("/api/admin/users", json={"username": "to-be-deleted"})
     assert created.status_code == 201
-    target_id = created.json()["id"]
-    init_password = created.json()["initial_password"]
+    target_id = created.api_data()["id"]
+    init_password = created.api_data()["initial_password"]
 
     # 为该用户准备全套关联私有数据：个人分类、个人题、收藏、AI 对话、投稿记录
     async with sessions() as db:
@@ -209,7 +209,7 @@ async def test_admin_can_delete_regular_user_with_related_data_and_cannot_delete
     # 正常删除普通用户（包含所有关联数据），不报外键冲突 500
     deleted = await client.delete(f"/api/admin/users/{target_id}")
     assert deleted.status_code == 204
-    assert all(u["id"] != target_id for u in (await client.get("/api/admin/users")).json())
+    assert all(u["id"] != target_id for u in (await client.get("/api/admin/users")).api_data())
 
     # 删除后无法登录，且公共题不受影响
     assert (await client.post("/api/auth/login", json={"username": "to-be-deleted", "password": init_password})).status_code == 401

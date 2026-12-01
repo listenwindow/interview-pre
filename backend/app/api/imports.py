@@ -10,6 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import require_admin
+from app.core.api import EnvelopeRoute
 from app.db.session import get_db
 from app.models.public_bank import PublicQuestion
 from app.models.user import User
@@ -17,7 +18,7 @@ from app.schemas.imports import ParsePastedTextRequest, ParsePastedTextResponse,
 from app.services.import_jobs.jobs import commit_parsed_items
 from app.services.import_jobs.llm_parser import LLMParserError, parse_all_pasted_text
 
-router = APIRouter(prefix="/api/admin/imports", tags=["admin-imports"])
+router = APIRouter(route_class=EnvelopeRoute, prefix="/api/admin/imports", tags=["admin-imports"])
 MAX_IMPORT_TEXT_CHARS = 200_000
 DUPLICATE_TITLE_THRESHOLD = 0.85
 

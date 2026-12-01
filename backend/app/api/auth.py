@@ -6,12 +6,13 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user
+from app.core.api import EnvelopeRoute
 from app.core.config import settings
 from app.core.security import create_access_token_with_expiry, hash_password, verify_password
 from app.db.session import get_db
 from app.models.user import User
 
-router = APIRouter(prefix="/api/auth", tags=["auth"])
+router = APIRouter(route_class=EnvelopeRoute, prefix="/api/auth", tags=["auth"])
 
 
 class LoginRequest(BaseModel):

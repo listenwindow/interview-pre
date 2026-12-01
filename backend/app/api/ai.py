@@ -10,6 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user
+from app.core.api import EnvelopeRoute
 from app.core.config import settings
 from app.db.session import SessionLocal, get_db
 from app.models.ai import AiConversation, AiMessage
@@ -17,7 +18,7 @@ from app.models.user import User
 from app.models.user_bank import UserQuestion
 
 logger = logging.getLogger(__name__)
-router = APIRouter(prefix="/api/ai", tags=["ai"])
+router = APIRouter(route_class=EnvelopeRoute, prefix="/api/ai", tags=["ai"])
 MAX_HISTORY_MESSAGES = 20
 
 

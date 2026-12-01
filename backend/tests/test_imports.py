@@ -72,7 +72,7 @@ async def test_parse_endpoint_returns_preview_without_writing_to_bank(import_con
     client, sessions, _, _ = import_context
     response = await client.post("/api/admin/imports/parse", json={"text": "用户粘贴的完整文本"})
     assert response.status_code == 200
-    assert response.json()["items"] == [{"category_name": "数据库", "title": "索引", "answer_md": "索引答案", "is_deleted": False}]
+    assert response.api_data()["items"] == [{"category_name": "数据库", "title": "索引", "answer_md": "索引答案", "is_deleted": False}]
     async with sessions() as db:
         assert await db.scalar(select(PublicQuestion.id)) is None
         assert await db.scalar(select(PublicCategory.id)) is None
@@ -89,7 +89,7 @@ async def test_parse_endpoint_returns_clear_error_when_model_is_unavailable(impo
     client, _, _, _ = import_context
     response = await client.post("/api/admin/imports/parse", json={"text": "待解析文本"})
     assert response.status_code == 502
-    assert response.json() == {"detail": "尚未配置 LLM"}
+    assert response.api_payload()["message"] == "尚未配置 LLM"
 
 
 @pytest.mark.asyncio
@@ -109,7 +109,7 @@ async def test_confirm_import_creates_categories_and_appends_to_existing_categor
     ]
     response = await client.post("/api/admin/imports/commit", json={"items": items})
     assert response.status_code == 200
-    assert response.json() == {"imported_count": 3}
+    assert response.api_data() == {"imported_count": 3}
     async with sessions() as db:
         categories = list((await db.scalars(select(PublicCategory).order_by(PublicCategory.sort_order))).all())
         assert [category.name for category in categories] == ["数据库", "算法"]
@@ -168,7 +168,7 @@ async def test_preview_returns_similar_public_question_hint_without_writing(impo
         json={"items": [{"category_name": "数据库", "title": "数据库索引是什么", "answer_md": "新答案"}]},
     )
     assert response.status_code == 200
-    item = response.json()["items"][0]
+    item = response.api_data()["items"][0]
     assert item["possible_duplicate_of"] == question_id
     assert item["duplicate_title"] == "数据库索引是什么？"
     assert item["duplicate_score"] >= 0.85
@@ -186,7 +186,7 @@ async def test_commit_skips_soft_deleted_drafts_and_rejects_all_deleted(import_c
             {"category_name": "数据库", "title": "删除题", "answer_md": "答案", "is_deleted": True},
         ]},
     )
-    assert response.status_code == 200 and response.json() == {"imported_count": 1}
+    assert response.status_code == 200 and response.api_data() == {"imported_count": 1}
     async with sessions() as db:
         titles = list((await db.scalars(select(PublicQuestion.title))).all())
         assert titles == ["保留题"]

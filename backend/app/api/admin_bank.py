@@ -1,18 +1,19 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import require_admin
+from app.core.api import EnvelopeRoute, paginated_response
 from app.db.session import get_db
 from app.models.public_bank import PublicCategory, PublicQuestion
 from app.models.review import ReviewRequest
 from app.models.user import User
 from app.services.propagation import on_public_question_deleted, on_public_question_updated
 
-router = APIRouter(prefix="/api/admin", tags=["admin-bank"])
+router = APIRouter(route_class=EnvelopeRoute, prefix="/api/admin", tags=["admin-bank"])
 
 
 class AdminStatsResponse(BaseModel):
@@ -95,7 +96,10 @@ async def list_categories(
 
 @router.post("/categories", response_model=CategoryResponse, status_code=status.HTTP_201_CREATED)
 async def create_category(
-    data: CategoryCreate, _admin: Annotated[User, Depends(require_admin)], db: Annotated[AsyncSession, Depends(get_db)]
+    data: CategoryCreate,
+    response: Response,
+    _admin: Annotated[User, Depends(require_admin)],
+    db: Annotated[AsyncSession, Depends(get_db)],
 ) -> PublicCategory:
     if await db.scalar(select(PublicCategory.id).where(PublicCategory.name == data.name)) is not None:
         raise duplicate_category_error()
@@ -104,6 +108,7 @@ async def create_category(
     db.add(category)
     await db.commit()
     await db.refresh(category)
+    response.headers["Location"] = f"/api/admin/categories/{category.id}"
     return category
 
 
@@ -152,21 +157,37 @@ async def reorder_categories(
     return list((await db.scalars(select(PublicCategory).order_by(PublicCategory.sort_order, PublicCategory.id))).all())
 
 
-@router.get("/questions", response_model=list[QuestionResponse])
+@router.get("/questions", response_model=None)
 async def list_questions(
-    _admin: Annotated[User, Depends(require_admin)], db: Annotated[AsyncSession, Depends(get_db)], category_id: int | None = None
-) -> list[PublicQuestion]:
+    _admin: Annotated[User, Depends(require_admin)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+    category_id: Annotated[int | None, Query()] = None,
+    page: Annotated[int, Query(ge=1)] = 1,
+    per_page: Annotated[int | None, Query(ge=1, le=200)] = None,
+) -> Response:
+    """题目列表。默认返回全量（兼容旧前端），显式传 page/per_page 时分页。"""
     query = select(PublicQuestion).order_by(PublicQuestion.sort_order, PublicQuestion.id)
+    count_query = select(func.count()).select_from(PublicQuestion)
     if category_id is not None:
         if await db.get(PublicCategory, category_id) is None:
             raise HTTPException(404, "分类不存在")
         query = query.where(PublicQuestion.category_id == category_id)
-    return list((await db.scalars(query)).all())
+        count_query = count_query.where(PublicQuestion.category_id == category_id)
+    total = int(await db.scalar(count_query) or 0)
+    size = per_page or max(total, 1)
+    if per_page is not None or page > 1:
+        query = query.offset((page - 1) * size).limit(size)
+    rows = list((await db.scalars(query)).all())
+    items = [QuestionResponse.model_validate(row).model_dump(mode="json") for row in rows]
+    return paginated_response(items, total=total, page=page, per_page=size)
 
 
 @router.post("/questions", response_model=QuestionResponse, status_code=status.HTTP_201_CREATED)
 async def create_question(
-    data: QuestionCreate, _admin: Annotated[User, Depends(require_admin)], db: Annotated[AsyncSession, Depends(get_db)]
+    data: QuestionCreate,
+    response: Response,
+    _admin: Annotated[User, Depends(require_admin)],
+    db: Annotated[AsyncSession, Depends(get_db)],
 ) -> PublicQuestion:
     if await db.get(PublicCategory, data.category_id) is None:
         raise HTTPException(404, "分类不存在")
@@ -175,6 +196,7 @@ async def create_question(
     db.add(question)
     await db.commit()
     await db.refresh(question)
+    response.headers["Location"] = f"/api/admin/questions/{question.id}"
     return question
 
 

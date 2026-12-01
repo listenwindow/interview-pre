@@ -50,11 +50,11 @@ async def test_login_and_me(auth_context) -> None:
     client, _, username = auth_context
     result = await client.post("/api/auth/login", json={"username": username, "password": "old-password"})
     assert result.status_code == 200
-    assert result.json()["role"] == "admin"
-    assert "password_hash" not in result.json()
+    assert result.api_data()["role"] == "admin"
+    assert "password_hash" not in result.api_data()
     assert "httponly" in result.headers["set-cookie"].lower()
     assert "samesite=lax" in result.headers["set-cookie"].lower()
-    assert (await client.get("/api/auth/me")).json()["username"] == username
+    assert (await client.get("/api/auth/me")).api_data()["username"] == username
 
 
 @pytest.mark.asyncio
@@ -67,7 +67,7 @@ async def test_login_failure_reasons_are_explicit(auth_context) -> None:
     for name, password, detail in cases:
         result = await client.post("/api/auth/login", json={"username": name, "password": password})
         assert result.status_code == 401
-        assert result.json() == {"detail": detail}
+        assert result.api_payload()["message"] == detail
 
 
 @pytest.mark.asyncio
@@ -123,7 +123,7 @@ async def test_login_returns_bearer_token_and_change_password_invalidates_old_se
     client, _, username = auth_context
     login = await client.post("/api/auth/login", json={"username": username, "password": "old-password"})
     assert login.status_code == 200
-    body = login.json()
+    body = login.api_data()
     token = body["access_token"]
     assert body["token_type"] == "bearer"
     assert token and body["expires_at"]
@@ -133,7 +133,7 @@ async def test_login_returns_bearer_token_and_change_password_invalidates_old_se
     # 清除 Cookie 后仅凭 Authorization Bearer 凭证依然可以直接访问受保护接口
     client.cookies.clear()
     me_with_bearer = await client.get("/api/auth/me", headers={"Authorization": f"Bearer {token}"})
-    assert me_with_bearer.status_code == 200 and me_with_bearer.json()["username"] == username
+    assert me_with_bearer.status_code == 200 and me_with_bearer.api_data()["username"] == username
 
     # 修改密码后，旧 Cookie 和旧 Bearer token 必须立即失效
     changed = await client.post(
@@ -150,6 +150,6 @@ async def test_login_returns_bearer_token_and_change_password_invalidates_old_se
     client.cookies.clear()
     relogin = await client.post("/api/auth/login", json={"username": username, "password": "new-password-123"})
     assert relogin.status_code == 200
-    new_token = relogin.json()["access_token"]
+    new_token = relogin.api_data()["access_token"]
     client.cookies.clear()
     assert (await client.get("/api/auth/me", headers={"Authorization": f"Bearer {new_token}"})).status_code == 200

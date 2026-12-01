@@ -55,8 +55,8 @@ async def login(client: httpx.AsyncClient, username: str) -> None:
 
 async def make_public_question(client: httpx.AsyncClient, admin_name: str, title: str = "原题") -> tuple[int, int]:
     await login(client, admin_name)
-    category = (await client.post("/api/admin/categories", json={"name": f"审核分类_{uuid.uuid4().hex[:8]}"})).json()
-    question = (await client.post("/api/admin/questions", json={"category_id": category["id"], "title": title, "answer_md": "原答案"})).json()
+    category = (await client.post("/api/admin/categories", json={"name": f"审核分类_{uuid.uuid4().hex[:8]}"})).api_data()
+    question = (await client.post("/api/admin/questions", json={"category_id": category["id"], "title": title, "answer_md": "原答案"})).api_data()
     return category["id"], question["id"]
 
 
@@ -74,7 +74,7 @@ async def test_submit_new_question_validation_and_duplicate(review_context) -> N
 
     payload = {"type": "new_question", "suggested_category_id": category_id, "proposed_title": "新题", "proposed_answer_md": "答案", "reason": "补充"}
     created = await client.post("/api/review-requests", json=payload)
-    assert created.status_code == 201 and created.json()["status"] == "pending"
+    assert created.status_code == 201 and created.api_data()["status"] == "pending"
     assert (await client.post("/api/review-requests", json=payload)).status_code == 409
     assert (await client.post("/api/review-requests", json={**payload, "suggested_category_id": 999999})).status_code == 404
 
@@ -92,11 +92,11 @@ async def test_submit_edit_question_and_mine_isolation(review_context) -> None:
     assert (await client.post("/api/review-requests", json=payload)).status_code == 201
     assert (await client.post("/api/review-requests", json={**payload, "proposed_title": "另一个标题"})).status_code == 409
 
-    mine = (await client.get("/api/review-requests/mine")).json()
+    mine = (await client.get("/api/review-requests/mine")).api_data()
     assert len(mine) == 1 and mine[0]["proposed_title"] == "改进标题"
     client.cookies.clear()
     await login(client, user_b)
-    assert (await client.get("/api/review-requests/mine")).json() == []
+    assert (await client.get("/api/review-requests/mine")).api_data() == []
     assert (await client.get("/api/admin/review-requests")).status_code == 403
 
 
@@ -106,17 +106,17 @@ async def test_admin_approve_new_question(review_context) -> None:
     category_id, _ = await make_public_question(client, admin_name)
     client.cookies.clear()
     await login(client, user_a)
-    review = (await client.post("/api/review-requests", json={"type": "new_question", "suggested_category_id": category_id, "proposed_title": "投稿新题", "proposed_answer_md": "投稿答案", "reason": "补充"})).json()
+    review = (await client.post("/api/review-requests", json={"type": "new_question", "suggested_category_id": category_id, "proposed_title": "投稿新题", "proposed_answer_md": "投稿答案", "reason": "补充"})).api_data()
 
     client.cookies.clear()
     await login(client, admin_name)
-    listed = (await client.get("/api/admin/review-requests?status=pending")).json()
+    listed = (await client.get("/api/admin/review-requests?status=pending")).api_data()
     assert any(item["id"] == review["id"] and item["username"] == user_a for item in listed)
     approved = await client.post(f"/api/admin/review-requests/{review['id']}/approve")
-    assert approved.status_code == 200 and approved.json()["status"] == "approved"
+    assert approved.status_code == 200 and approved.api_data()["status"] == "approved"
     assert (await client.post(f"/api/admin/review-requests/{review['id']}/approve")).status_code == 409
 
-    questions = (await client.get(f"/api/admin/questions?category_id={category_id}")).json()
+    questions = (await client.get(f"/api/admin/questions?category_id={category_id}")).api_data()
     assert questions[-1]["title"] == "投稿新题" and questions[-1]["answer_md"] == "投稿答案"
 
 
@@ -136,8 +136,8 @@ async def test_admin_approve_edit_propagates_and_reject(review_context) -> None:
 
     client.cookies.clear()
     await login(client, user_a)
-    edit_review = (await client.post("/api/review-requests", json={"type": "edit_question", "target_question_id": question_id, "proposed_title": "改进标题", "proposed_answer_md": "改进答案", "reason": "改进"})).json()
-    new_review = (await client.post("/api/review-requests", json={"type": "new_question", "suggested_category_id": category_id, "proposed_title": "将被驳回", "proposed_answer_md": "答案", "reason": "补充"})).json()
+    edit_review = (await client.post("/api/review-requests", json={"type": "edit_question", "target_question_id": question_id, "proposed_title": "改进标题", "proposed_answer_md": "改进答案", "reason": "改进"})).api_data()
+    new_review = (await client.post("/api/review-requests", json={"type": "new_question", "suggested_category_id": category_id, "proposed_title": "将被驳回", "proposed_answer_md": "答案", "reason": "补充"})).api_data()
 
     client.cookies.clear()
     await login(client, admin_name)
@@ -151,11 +151,11 @@ async def test_admin_approve_edit_propagates_and_reject(review_context) -> None:
 
     assert (await client.post(f"/api/admin/review-requests/{new_review['id']}/reject", json={"admin_note": "  "})).status_code == 422
     rejected = await client.post(f"/api/admin/review-requests/{new_review['id']}/reject", json={"admin_note": "内容不完整"})
-    assert rejected.status_code == 200 and rejected.json()["admin_note"] == "内容不完整"
+    assert rejected.status_code == 200 and rejected.api_data()["admin_note"] == "内容不完整"
     assert (await client.post(f"/api/admin/review-requests/{new_review['id']}/approve")).status_code == 409
-    titles = [q["title"] for q in (await client.get(f"/api/admin/questions?category_id={category_id}")).json()]
+    titles = [q["title"] for q in (await client.get(f"/api/admin/questions?category_id={category_id}")).api_data()]
     assert "将被驳回" not in titles
-    assert (await client.get("/api/admin/review-requests?status=rejected")).json()[0]["id"] == new_review["id"]
+    assert (await client.get("/api/admin/review-requests?status=rejected")).api_data()[0]["id"] == new_review["id"]
 
 
 @pytest.mark.asyncio
@@ -181,7 +181,7 @@ async def test_delete_public_question_and_category_with_review_requests_sets_nul
     assert (await client.delete(f"/api/admin/questions/{question_id}")).status_code == 204
     assert (await client.delete(f"/api/admin/categories/{category_id}")).status_code == 204
 
-    all_reviews = (await client.get("/api/admin/review-requests?status=all")).json()
+    all_reviews = (await client.get("/api/admin/review-requests?status=all")).api_data()
     by_id = {row["id"]: row for row in all_reviews}
-    assert by_id[edit_rv.json()["id"]]["target_question_id"] is None
-    assert by_id[new_rv.json()["id"]]["suggested_category_id"] is None
+    assert by_id[edit_rv.api_data()["id"]]["target_question_id"] is None
+    assert by_id[new_rv.api_data()["id"]]["suggested_category_id"] is None

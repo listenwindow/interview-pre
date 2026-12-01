@@ -80,8 +80,8 @@ async def login(client: httpx.AsyncClient, username: str) -> None:
 
 
 async def make_question(client: httpx.AsyncClient) -> int:
-    category = (await client.post("/api/my/categories", json={"name": "AI 分类"})).json()
-    question = (await client.post("/api/my/questions", json={"category_id": category["id"], "title": "什么是索引？", "answer_md": "索引是加速查询的数据结构。"})).json()
+    category = (await client.post("/api/my/categories", json={"name": "AI 分类"})).api_data()
+    question = (await client.post("/api/my/questions", json={"category_id": category["id"], "title": "什么是索引？", "answer_md": "索引是加速查询的数据结构。"})).api_data()
     return question["id"]
 
 
@@ -110,14 +110,14 @@ async def test_ai_chat_sse_format_persistence_and_history(ai_context, monkeypatc
     assert json.loads(events[1]) == {"delta": "，世界"}
     assert events[-1] == "[DONE]"
 
-    messages = (await client.get(f"/api/ai/conversations/{question_id}/messages")).json()
+    messages = (await client.get(f"/api/ai/conversations/{question_id}/messages")).api_data()
     assert [(m["role"], m["content"]) for m in messages] == [("user", "请解释"), ("assistant", "你好，世界")]
 
     await client.post("/api/ai/chat", json={"user_question_id": question_id, "message": "再深入一点"})
     sent_messages = fake.calls[-1]["messages"]
     assert sent_messages[0]["role"] == "system" and "什么是索引？" in sent_messages[0]["content"]
     assert [(m["role"], m["content"]) for m in sent_messages[1:]] == [("user", "请解释"), ("assistant", "你好，世界"), ("user", "再深入一点")]
-    assert len((await client.get(f"/api/ai/conversations/{question_id}/messages")).json()) == 4
+    assert len((await client.get(f"/api/ai/conversations/{question_id}/messages")).api_data()) == 4
 
 
 @pytest.mark.asyncio
@@ -169,7 +169,7 @@ async def test_ai_chat_upstream_error_yields_error_event(ai_context, monkeypatch
     assert response.status_code == 200
     events = [line.removeprefix("data: ") for line in response.text.splitlines() if line.startswith("data: ")]
     assert "error" in json.loads(events[-1])
-    messages = (await client.get(f"/api/ai/conversations/{question_id}/messages")).json()
+    messages = (await client.get(f"/api/ai/conversations/{question_id}/messages")).api_data()
     assert [(m["role"]) for m in messages] == ["user"]
 
 

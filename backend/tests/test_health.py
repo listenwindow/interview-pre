@@ -9,7 +9,7 @@ client = TestClient(app)
 def test_health() -> None:
     resp = client.get("/api/health")
     assert resp.status_code == 200
-    assert resp.json() == {"status": "ok"}
+    assert resp.api_data() == {"status": "ok"}
 
 
 def test_cors_allows_configured_origin_with_credentials() -> None:

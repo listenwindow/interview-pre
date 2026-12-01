@@ -42,7 +42,7 @@ export function getAuthToken(): string | null {
   }
 }
 
-type ApiError = Error & { status?: number; detail?: string };
+type ApiError = Error & { status?: number; detail?: string; code?: number };
 
 let onUnauthorized: (() => void) | null = null;
 export function setUnauthorizedHandler(handler: () => void) {
@@ -72,14 +72,23 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   if (response.status === 204) return undefined as T;
   const body = await response.json().catch(() => null);
   if (!response.ok) {
-    const detail =
-      typeof body?.detail === 'string' ? body.detail : `请求失败（${response.status}）`;
-    const error = new Error(detail) as ApiError;
+    const message =
+      typeof body?.message === 'string' && body.message ? body.message : `请求失败（${response.status}）`;
+    const fieldReasons: string[] = Array.isArray(body?.errors)
+      ? body.errors
+          .map((item: { field?: string; reason?: string }) => item?.reason)
+          .filter((item: unknown): item is string => typeof item === 'string' && item.length > 0)
+      : [];
+    const error = new Error(
+      fieldReasons.length ? `${message}：${fieldReasons.join('；')}` : message,
+    ) as ApiError;
     error.status = response.status;
-    error.detail = detail;
+    error.detail = message;
+    error.code = typeof body?.code === 'number' ? body.code : undefined;
     throw error;
   }
-  return body as T;
+  // 后端统一信封 {code,message,data}，此处只把业务数据交给调用方。
+  return (body?.data ?? undefined) as T;
 }
 
 export type AdminUser = {

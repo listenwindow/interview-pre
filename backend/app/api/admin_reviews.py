@@ -7,13 +7,14 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import require_admin
+from app.core.api import EnvelopeRoute
 from app.db.session import get_db
 from app.models.public_bank import PublicCategory, PublicQuestion
 from app.models.review import ReviewRequest
 from app.models.user import User
 from app.services.propagation import on_public_question_updated
 
-router = APIRouter(prefix="/api/admin/review-requests", tags=["admin-review-requests"])
+router = APIRouter(route_class=EnvelopeRoute, prefix="/api/admin/review-requests", tags=["admin-review-requests"])
 
 
 class ReviewAdminResponse(BaseModel):

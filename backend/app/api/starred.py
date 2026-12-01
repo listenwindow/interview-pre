@@ -6,11 +6,12 @@ from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user
+from app.core.api import EnvelopeRoute
 from app.db.session import get_db
 from app.models.user import User
 from app.models.user_bank import StarredQuestion, UserCategory, UserQuestion
 
-router = APIRouter(prefix="/api/starred", tags=["starred"])
+router = APIRouter(route_class=EnvelopeRoute, prefix="/api/starred", tags=["starred"])
 
 
 class StarCreate(BaseModel):
